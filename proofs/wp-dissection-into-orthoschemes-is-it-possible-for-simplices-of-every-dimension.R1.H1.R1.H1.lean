@@ -1,1294 +1,1034 @@
 import OMAReductions.R_wp_dissection_into_orthoschemes_is_it_possible_for_simplices_of_every_dimension_R1_H1_R1
-
--- Proof of step wp-dissection-into-orthoschemes-is-it-possible-for-simplices-of-every-dimension.R1.H1.R1.H1
--- Unified Coxeter (d + 1)! Barycentric Dissection & Schläfli d! Harmonic Right-Corner Dissection
+import Mathlib
 
 /-!
-Complete `0`-`sorry` proof of `H1` of
-`wp-dissection-into-orthoschemes-is-it-possible-for-simplices-of-every-dimension.R1.H1.R1`:
-across `3 ≤ d ≤ 5` (and in fact every `d : ℕ`), both every regular `d`-simplex and every
-right-corner (orthogonal-vertex / trirectangular) `d`-simplex with arbitrary positive leg lengths
-can be dissected into finitely many orthoschemes with pairwise disjoint open interiors.
-
-Proof architecture:
-1. Branch 1 — Regular `d`-Simplices (`k = (d + 1)!`, Coxeter's Barycentric Subdivision Theorem):
-   - For each `σ : Equiv.Perm (Fin (d + 1))`, `baryVertex v σ m` is the centroid of
-     `{v (σ 0), …, v (σ m)}`.
-   - Consecutive differences equal `((i + 1)(i + 2))⁻¹ • baryDiffVec v σ i`, which are nonzero by
-     `AffineIndependent ℝ v` and pairwise orthogonal by four-point polarization cancelling `r²`.
-   - Sorting negated barycentric coordinates via `Tuple.sort` gives exact union, and ball
-     perturbations along `v (σ k₁) - v (σ k₂)` plus `Tuple.unique_antitone` give disjoint open
-     interiors.
-2. Branch 2 — Right-Corner `d`-Simplices (`k = d!`, Schläfli's Harmonic Reciprocal-Square Theorem):
-   - Swapping the right-corner vertex `i₀` to `0` yields pairwise orthogonal nonzero leg vectors
-     `u m = v' m.succ - v' 0` with reciprocal squared norms `legInvSq u m = (‖u m‖ ^ 2)⁻¹`.
-   - For each permutation `τ : Equiv.Perm (Fin d)`, `cornerVertex (v' 0) u τ` starts at `v' 0` and
-     visits the harmonic facet points `v' 0 + cornerLeg u τ m` (`m : Fin d`).
-   - Key inner-product identities (`inner_cornerLeg` and `inner_cornerLeg_right_of_const`):
-     `inner ℝ (cornerLeg u τ m) (u (τ r))` equals `(tailInvSq u τ m)⁻¹` for `m ≤ r` and `0` for
-     `r < m`, immediately yielding nonzeroness and pairwise orthogonality of consecutive steps.
-   - Orthogonal expansion `x = v' 0 + ∑ l, (legInvSq u l * inner ℝ (x - v' 0) (u l)) • u l`,
-     sorting `y l = inner ℝ (x - v' 0) (u l)` via `Tuple.sort`, and prefix summation by parts yield
-     exact union; orthogonal ball perturbations `- ε • u (τ r₂)` plus `Tuple.unique_monotone` yield
-     pairwise disjoint open interiors.
+Dissection of regular `d`-simplices into `(d + 1)!` barycentric orthoschemes (Coxeter)
+and right-corner (orthogonal-vertex) `d`-simplices into `d!` altitude-foot orthoschemes (Schläfli),
+in particular covering `3 ≤ d ≤ 5`.
 -/
 
+namespace OMA.P_wp_dissection_into_orthoschemes_is_it_possible_for_simplices_of_every_dimension_R1_H1_R1_H1
+
 open OMA.S_wp_dissection_into_orthoschemes_is_it_possible_for_simplices_of_every_dimension
+open BigOperators
 
--- ============================================================================
--- Section 1: Coxeter's (d + 1)! Barycentric Subdivision for Regular d-Simplices
--- ============================================================================
+/-! ### Part 1: Regular `d`-simplices (Coxeter's `(d + 1)!` barycentric subdivision) -/
 
-private noncomputable def baryWeight {d : ℕ} (m l : Fin (d + 1)) : ℝ :=
-  if l.1 ≤ m.1 then ((m.1 + 1 : ℝ)⁻¹) else 0
-
-private noncomputable def baryVertex {d : ℕ}
-    (v : Fin (d + 1) → EuclideanSpace ℝ (Fin d))
-    (σ : Equiv.Perm (Fin (d + 1))) (m : Fin (d + 1)) : EuclideanSpace ℝ (Fin d) :=
-  ∑ l : Fin (d + 1), baryWeight m l • v (σ l)
-
-private noncomputable def baryDiffVec {d : ℕ}
-    (v : Fin (d + 1) → EuclideanSpace ℝ (Fin d))
-    (σ : Equiv.Perm (Fin (d + 1))) (i : Fin d) : EuclideanSpace ℝ (Fin d) :=
-  (i.1 + 1 : ℝ) • v (σ i.succ) - ∑ l : Fin (d + 1), if l.1 ≤ i.1 then v (σ l) else 0
-
-private noncomputable def simplexBasis {d : ℕ}
-    (v : Fin (d + 1) → EuclideanSpace ℝ (Fin d)) (hv : AffineIndependent ℝ v) :
-    AffineBasis (Fin (d + 1)) ℝ (EuclideanSpace ℝ (Fin d)) :=
-  ⟨v, hv, hv.affineSpan_eq_top_iff_card_eq_finrank_add_one.mpr
-    (by rw [Fintype.card_fin, finrank_euclideanSpace_fin])⟩
-
-private lemma sum_ite_le_fin {d : ℕ} (m : Fin (d + 1)) :
-    (∑ l : Fin (d + 1), if l.1 ≤ m.1 then (1 : ℝ) else 0) = (m.1 + 1 : ℝ) := by
-  suffices h : ∀ k : ℕ, k ≤ d →
-      (∑ l : Fin (d + 1), if l.1 ≤ k then (1 : ℝ) else 0) = (k + 1 : ℝ) from
-    h m.1 (by omega)
-  intro k
-  induction k with
-  | zero =>
-    intro _hk
-    have hterm : ∀ l : Fin (d + 1),
-        (if l.1 ≤ 0 then (1 : ℝ) else 0) = if l = 0 then (1 : ℝ) else 0 := by
-      intro l
-      by_cases hl : l = 0
-      · subst hl
-        simp
-      · have hne : l.1 ≠ 0 := fun h0 => hl (Fin.ext h0)
-        have hnle : ¬ l.1 ≤ 0 := by omega
-        simp [hl, hnle]
-    simp_rw [hterm, Finset.sum_ite_eq', Finset.mem_univ, if_true]
-    norm_num
-  | succ k ih =>
-    intro hk
-    let idx : Fin (d + 1) := ⟨k + 1, by omega⟩
-    have hsplit : ∀ l : Fin (d + 1),
-        (if l.1 ≤ k + 1 then (1 : ℝ) else 0) =
-          (if l.1 ≤ k then (1 : ℝ) else 0) + (if l = idx then (1 : ℝ) else 0) := by
-      intro l
-      by_cases hl : l = idx
-      · subst hl
-        have hnle : ¬ (idx : ℕ) ≤ k := by simp [idx]
-        simp [idx, hnle]
-      · have hne : l.1 ≠ k + 1 := fun h => hl (Fin.ext h)
-        have hiff : (l.1 ≤ k + 1) ↔ (l.1 ≤ k) := by omega
-        simp [hl, hiff]
-    simp_rw [hsplit, Finset.sum_add_distrib, ih (by omega),
-      Finset.sum_ite_eq', Finset.mem_univ, if_true]
-    push_cast
-    ring
-
-private lemma baryWeight_nonneg {d : ℕ} (m l : Fin (d + 1)) : 0 ≤ baryWeight m l := by
-  dsimp only [baryWeight]
-  split_ifs
-  · positivity
-  · exact le_refl 0
-
-private lemma sum_baryWeight {d : ℕ} (m : Fin (d + 1)) :
-    (∑ l : Fin (d + 1), baryWeight m l) = 1 := by
-  have hne : (m.1 + 1 : ℝ) ≠ 0 := by positivity
-  have hrew :
-      (∑ l : Fin (d + 1), baryWeight m l) =
-        ((m.1 + 1 : ℝ)⁻¹) * ∑ l : Fin (d + 1), if l.1 ≤ m.1 then (1 : ℝ) else 0 := by
-    rw [Finset.mul_sum]
-    refine Finset.sum_congr rfl fun l _ => ?_
-    dsimp only [baryWeight]
-    split_ifs <;> ring
-  rw [hrew, sum_ite_le_fin m, inv_mul_cancel₀ hne]
-
-private lemma baryVertex_eq_inv_smul {d : ℕ}
-    (v : Fin (d + 1) → EuclideanSpace ℝ (Fin d))
-    (σ : Equiv.Perm (Fin (d + 1))) (m : Fin (d + 1)) :
-    baryVertex v σ m =
-      ((m.1 + 1 : ℝ)⁻¹) • ∑ l : Fin (d + 1), if l.1 ≤ m.1 then v (σ l) else 0 := by
-  rw [baryVertex, Finset.smul_sum]
-  refine Finset.sum_congr rfl fun l _ => ?_
-  dsimp only [baryWeight]
-  split_ifs <;> simp
-
-private lemma baryVertex_succ_sub_castSucc {d : ℕ}
-    (v : Fin (d + 1) → EuclideanSpace ℝ (Fin d))
-    (σ : Equiv.Perm (Fin (d + 1))) (i : Fin d) :
-    baryVertex v σ i.succ - baryVertex v σ i.castSucc =
-      (((i.1 + 1 : ℝ) * (i.1 + 2 : ℝ))⁻¹) • baryDiffVec v σ i := by
-  rw [baryVertex_eq_inv_smul, baryVertex_eq_inv_smul]
-  have hs_val : (i.succ.1 + 1 : ℝ) = (i.1 + 2 : ℝ) := by
-    simp only [Fin.val_succ]
-    push_cast
-    ring
-  have hc_val : (i.castSucc.1 + 1 : ℝ) = (i.1 + 1 : ℝ) := by
-    simp only [Fin.val_castSucc]
-  have hsum_succ :
-      (∑ l : Fin (d + 1), if l.1 ≤ i.succ.1 then v (σ l) else 0) =
-        (∑ l : Fin (d + 1), if l.1 ≤ i.1 then v (σ l) else 0) + v (σ i.succ) := by
-    have hterm : ∀ l : Fin (d + 1),
-        (if l.1 ≤ i.succ.1 then v (σ l) else 0) =
-          (if l.1 ≤ i.1 then v (σ l) else 0) + (if l = i.succ then v (σ l) else 0) := by
-      intro l
-      by_cases hl : l = i.succ
-      · subst hl
-        rw [if_pos (le_refl _), if_pos rfl, if_neg (by simp [Fin.val_succ]), zero_add]
-      · have _hne : l.1 ≠ i.1 + 1 := fun h => hl (Fin.ext (by simpa [Fin.val_succ] using h))
-        rw [if_neg hl, add_zero]
-        by_cases hle : l.1 ≤ i.1
-        · rw [if_pos hle, if_pos (by simp [Fin.val_succ]; omega)]
-        · rw [if_neg hle, if_neg (by simp [Fin.val_succ]; omega)]
-    simp_rw [hterm, Finset.sum_add_distrib, Finset.sum_ite_eq', Finset.mem_univ, if_true]
-  rw [hs_val, hc_val, Fin.val_castSucc, hsum_succ]
-  let S : EuclideanSpace ℝ (Fin d) := ∑ l : Fin (d + 1), if l.1 ≤ i.1 then v (σ l) else 0
-  change ((i.1 + 2 : ℝ)⁻¹) • (S + v (σ i.succ)) - ((i.1 + 1 : ℝ)⁻¹) • S =
-    (((i.1 + 1 : ℝ) * (i.1 + 2 : ℝ))⁻¹) • ((i.1 + 1 : ℝ) • v (σ i.succ) - S)
-  have _ha : (i.1 + 1 : ℝ) ≠ 0 := by positivity
-  have _hb : (i.1 + 2 : ℝ) ≠ 0 := by positivity
-  have h1 : ((i.1 + 2 : ℝ)⁻¹) = (((i.1 + 1 : ℝ) * (i.1 + 2 : ℝ))⁻¹) * (i.1 + 1 : ℝ) := by
-    field_simp
-  have h2 : ((i.1 + 2 : ℝ)⁻¹) - ((i.1 + 1 : ℝ)⁻¹) = -(((i.1 + 1 : ℝ) * (i.1 + 2 : ℝ))⁻¹) := by
-    field_simp
-    ring
-  have hcomb :
-      ((i.1 + 2 : ℝ)⁻¹) • (S + v (σ i.succ)) - ((i.1 + 1 : ℝ)⁻¹) • S =
-        ((i.1 + 2 : ℝ)⁻¹) • v (σ i.succ) + (((i.1 + 2 : ℝ)⁻¹) - ((i.1 + 1 : ℝ)⁻¹)) • S := by
-    module
-  rw [hcomb, h2, h1, mul_smul, neg_smul, ← sub_eq_add_neg, ← smul_sub]
-
-private lemma baryDiffVec_ne_zero {d : ℕ}
-    {v : Fin (d + 1) → EuclideanSpace ℝ (Fin d)} (hv : AffineIndependent ℝ v)
-    (σ : Equiv.Perm (Fin (d + 1))) (i : Fin d) :
-    baryDiffVec v σ i ≠ 0 := by
-  intro h0
-  have hvσ : AffineIndependent ℝ (v ∘ σ) := hv.comp_embedding σ.toEmbedding
-  let w : Fin (d + 1) → ℝ := fun l =>
-    (if l = i.succ then (i.1 + 1 : ℝ) else 0) - (if l.1 ≤ i.1 then (1 : ℝ) else 0)
-  have hw_sum : (∑ l : Fin (d + 1), w l) = 0 := by
-    dsimp only [w]
-    rw [Finset.sum_sub_distrib, Finset.sum_ite_eq', if_pos (Finset.mem_univ _)]
-    have hc : (∑ l : Fin (d + 1), if l.1 ≤ i.1 then (1 : ℝ) else 0) = (i.1 + 1 : ℝ) :=
-      sum_ite_le_fin i.castSucc
-    linarith
-  have hw_comb : (∑ l : Fin (d + 1), w l • (v ∘ σ) l) = 0 := by
-    have hexp :
-        (∑ l : Fin (d + 1), w l • (v ∘ σ) l) = baryDiffVec v σ i := by
-      dsimp only [w, baryDiffVec, Function.comp_apply]
-      simp_rw [sub_smul, Finset.sum_sub_distrib]
-      congr 1
-      · have ht : ∀ l : Fin (d + 1),
-            (if l = i.succ then (i.1 + 1 : ℝ) else 0) • v (σ l) =
-              if l = i.succ then (i.1 + 1 : ℝ) • v (σ i.succ) else 0 := by
-          intro l
-          by_cases hl : l = i.succ
-          · subst hl
-            simp
-          · simp [hl]
-        simp_rw [ht, Finset.sum_ite_eq', Finset.mem_univ, if_true]
-      · refine Finset.sum_congr rfl fun l _ => ?_
-        split_ifs <;> simp
-    rw [hexp, h0]
-  rw [affineIndependent_iff_of_fintype] at hvσ
-  have hw_zero := hvσ w hw_sum
-    (by rwa [Finset.univ.weightedVSub_eq_linear_combination hw_sum]) i.succ
-  have hnle : ¬ i.succ.1 ≤ i.1 := by simp [Fin.val_succ]
-  simp only [w, ↓reduceIte, hnle, sub_zero] at hw_zero
-  have hpos : (0 : ℝ) < (i.1 + 1 : ℝ) := by positivity
-  linarith
-
-private lemma baryDiffVec_eq_sum_sub {d : ℕ}
-    (v : Fin (d + 1) → EuclideanSpace ℝ (Fin d))
-    (σ : Equiv.Perm (Fin (d + 1))) (i : Fin d) :
-    baryDiffVec v σ i =
-      ∑ l : Fin (d + 1), if l.1 ≤ i.1 then (v (σ i.succ) - v (σ l)) else 0 := by
-  have hterm : ∀ l : Fin (d + 1),
-      (if l.1 ≤ i.1 then (v (σ i.succ) - v (σ l)) else 0) =
-        (if l.1 ≤ i.1 then (1 : ℝ) else 0) • v (σ i.succ) -
-          (if l.1 ≤ i.1 then v (σ l) else 0) := by
-    intro l
-    split_ifs <;> simp
-  simp_rw [hterm, Finset.sum_sub_distrib, ← Finset.sum_smul]
-  have hcnt : (∑ l : Fin (d + 1), if l.1 ≤ i.1 then (1 : ℝ) else 0) = (i.1 + 1 : ℝ) :=
-    sum_ite_le_fin i.castSucc
-  rw [hcnt, baryDiffVec]
-
-private lemma inner_baryDiffVec_eq_zero_of_lt {d : ℕ}
-    {v : Fin (d + 1) → EuclideanSpace ℝ (Fin d)} {r : ℝ}
-    (hdist : ∀ p q : Fin (d + 1), p ≠ q → ‖v p - v q‖ = r)
-    (σ : Equiv.Perm (Fin (d + 1))) {i j : Fin d} (hij : i.1 < j.1) :
-    inner ℝ (baryDiffVec v σ i) (baryDiffVec v σ j) = 0 := by
-  rw [baryDiffVec_eq_sum_sub v σ i, sum_inner]
-  refine Finset.sum_eq_zero fun l _ => ?_
-  by_cases hl : l.1 ≤ i.1
-  · simp only [hl, ↓reduceIte]
-    let p : Fin (d + 1) := i.succ
-    let q : Fin (d + 1) := l
-    have hp_le : p.1 ≤ j.1 := by simp only [p, Fin.val_succ]; omega
-    have hq_le : q.1 ≤ j.1 := by dsimp only [q]; omega
-    have hpq : p ≠ q := fun h => by
-      have hv : p.1 = q.1 := congr_arg Fin.val h
-      simp only [p, q, Fin.val_succ] at hv
-      omega
-    have hp_jsucc : σ p ≠ σ j.succ := fun h => by
-      have hv : p.1 = j.succ.1 := congr_arg Fin.val (σ.injective h)
-      simp only [p, Fin.val_succ] at hv
-      omega
-    have hq_jsucc : σ q ≠ σ j.succ := fun h => by
-      have hv : q.1 = j.succ.1 := congr_arg Fin.val (σ.injective h)
-      simp only [q, Fin.val_succ] at hv
-      omega
-    suffices h2 : 2 * inner ℝ (v (σ p) - v (σ q)) (baryDiffVec v σ j) = 0 by linarith
-    rw [baryDiffVec_eq_sum_sub v σ j, inner_sum, Finset.mul_sum]
-    have hterm : ∀ t : Fin (d + 1),
-        2 * inner ℝ (v (σ p) - v (σ q)) (if t.1 ≤ j.1 then v (σ j.succ) - v (σ t) else 0) =
-          (if t = q then r ^ 2 else 0) - (if t = p then r ^ 2 else 0) := by
-      intro t
-      by_cases ht : t.1 ≤ j.1
-      · simp only [ht, ↓reduceIte]
-        have h4pt :
-            2 * inner ℝ (v (σ p) - v (σ q)) (v (σ j.succ) - v (σ t)) =
-              ‖v (σ p) - v (σ t)‖ ^ 2 + ‖v (σ q) - v (σ j.succ)‖ ^ 2 -
-                ‖v (σ p) - v (σ j.succ)‖ ^ 2 - ‖v (σ q) - v (σ t)‖ ^ 2 := by
-          rw [inner_sub_left, inner_sub_right, inner_sub_right,
-            norm_sub_sq_real, norm_sub_sq_real, norm_sub_sq_real, norm_sub_sq_real]
-          ring
-        rw [h4pt, hdist _ _ hp_jsucc, hdist _ _ hq_jsucc]
-        by_cases htp : t = p
-        · have htq : t ≠ q := htp ▸ hpq
-          have hσqp : σ q ≠ σ t := fun h => htq (σ.injective h).symm
-          rw [hdist _ _ hσqp, htp, sub_self, norm_zero, if_neg hpq, if_pos rfl]
-          ring
-        · by_cases htq : t = q
-          · have hσpt : σ p ≠ σ t := fun h => htp (σ.injective h).symm
-            rw [hdist _ _ hσpt, htq, sub_self, norm_zero, if_pos rfl, if_neg hpq.symm]
-            ring
-          · have hσpt : σ p ≠ σ t := fun h => htp (σ.injective h).symm
-            have hσqt : σ q ≠ σ t := fun h => htq (σ.injective h).symm
-            rw [hdist _ _ hσpt, hdist _ _ hσqt, if_neg htq, if_neg htp]
-            ring
-      · have htp : t ≠ p := fun h => ht (h ▸ hp_le)
-        have htq : t ≠ q := fun h => ht (h ▸ hq_le)
-        simp [ht, htp, htq]
-    simp_rw [hterm, Finset.sum_sub_distrib, Finset.sum_ite_eq', Finset.mem_univ, if_true, sub_self]
-  · simp [hl]
-
-private lemma isOrthoscheme_barycentric_regular {d : ℕ}
-    {v : Fin (d + 1) → EuclideanSpace ℝ (Fin d)} (hv : AffineIndependent ℝ v)
-    {r : ℝ} (hdist : ∀ p q : Fin (d + 1), p ≠ q → ‖v p - v q‖ = r)
-    (σ : Equiv.Perm (Fin (d + 1))) :
-    IsOrthoscheme (convexHull ℝ (Set.range (baryVertex v σ))) := by
-  refine ⟨baryVertex v σ, ?_, ?_, rfl⟩
-  · intro i
-    rw [baryVertex_succ_sub_castSucc]
-    have hsc : (((i.1 + 1 : ℝ) * (i.1 + 2 : ℝ))⁻¹) ≠ 0 := by positivity
-    exact smul_ne_zero hsc (baryDiffVec_ne_zero hv σ i)
-  · intro i j hij
-    rw [baryVertex_succ_sub_castSucc, baryVertex_succ_sub_castSucc,
-      real_inner_smul_left, real_inner_smul_right]
-    have hij_val : i.1 ≠ j.1 := fun h => hij (Fin.ext h)
-    rcases lt_or_gt_of_ne hij_val with hlt | hgt
-    · rw [inner_baryDiffVec_eq_zero_of_lt hdist σ hlt, mul_zero, mul_zero]
-    · rw [real_inner_comm, inner_baryDiffVec_eq_zero_of_lt hdist σ hgt, mul_zero, mul_zero]
-
-private lemma sum_tail_diff_fin {d : ℕ} (g : Fin (d + 1) → ℝ) (l : Fin (d + 1)) :
-    (∑ m : Fin (d + 1),
-      if l.1 ≤ m.1 then
-        (if hm : m.1 + 1 < d + 1 then g m - g ⟨m.1 + 1, hm⟩ else g m)
-      else 0) = g l := by
-  let β : Fin (d + 1) → ℝ := fun m =>
-    if hm : m.1 + 1 < d + 1 then g m - g ⟨m.1 + 1, hm⟩ else g m
-  suffices h : ∀ (n : ℕ) (hn : n ≤ d),
-      (∑ m : Fin (d + 1), if d - n ≤ m.1 then β m else 0) = g ⟨d - n, by omega⟩ by
-    have hl := h (d - l.1) (by omega)
-    have hsub : d - (d - l.1) = l.1 := by omega
-    simpa [β, hsub] using hl
-  intro n
-  induction n with
-  | zero =>
-    intro _hn
-    have hterm : ∀ m : Fin (d + 1),
-        (if d - 0 ≤ m.1 then β m else 0) = if m = ⟨d, by omega⟩ then β m else 0 := by
-      intro m
-      by_cases hm : m = ⟨d, by omega⟩
-      · subst hm
-        simp
-      · have _hne : m.1 ≠ d := fun h => hm (Fin.ext h)
-        have hnle : ¬ (d - 0 ≤ m.1) := by omega
-        rw [if_neg hnle, if_neg hm]
-    simp_rw [hterm, Finset.sum_ite_eq', Finset.mem_univ, if_true]
-    simp [β]
-  | succ n ih =>
-    intro hn
-    let k : ℕ := d - (n + 1)
-    have _hk_lt : k < d := by omega
-    have hk1_eq : k + 1 = d - n := by omega
-    let idx : Fin (d + 1) := ⟨k, by omega⟩
-    have hsplit : ∀ m : Fin (d + 1),
-        (if k ≤ m.1 then β m else 0) =
-          (if m = idx then β m else 0) + (if d - n ≤ m.1 then β m else 0) := by
-      intro m
-      by_cases hm : m = idx
-      · subst hm
-        have hnle : ¬ (d - n ≤ idx.1) := by simp [idx]; omega
-        simp [idx, hnle]
-      · have _hne : m.1 ≠ k := fun h => hm (Fin.ext h)
-        have hiff : (k ≤ m.1) ↔ (d - n ≤ m.1) := by omega
-        simp [hm, hiff]
-    change (∑ m : Fin (d + 1), if k ≤ m.1 then β m else 0) = g idx
-    simp_rw [hsplit, Finset.sum_add_distrib, Finset.sum_ite_eq', Finset.mem_univ, if_true,
-      ih (by omega)]
-    have hβ : β idx = g idx - g ⟨d - n, by omega⟩ := by
-      dsimp only [β, idx]
-      have hlt : k + 1 < d + 1 := by omega
-      rw [dif_pos hlt]
-      congr 2
-      exact Fin.ext hk1_eq
-    rw [hβ]
-    ring
-
-private lemma affineMap_decomp {d : ℕ}
-    (f : EuclideanSpace ℝ (Fin d) →ᵃ[ℝ] ℝ) (x : EuclideanSpace ℝ (Fin d)) :
-    f x = f.linear x + f 0 := by
-  have hx : x = x +ᵥ (0 : EuclideanSpace ℝ (Fin d)) := by simp
-  conv_lhs => rw [hx]
-  rw [f.map_vadd, vadd_eq_add]
-
-private lemma affineMap_sum_smul {d : ℕ} {ι : Type} [Fintype ι]
-    (f : EuclideanSpace ℝ (Fin d) →ᵃ[ℝ] ℝ) {w : ι → ℝ} (hw : (∑ i : ι, w i) = 1)
-    (z : ι → EuclideanSpace ℝ (Fin d)) :
-    f (∑ i : ι, w i • z i) = ∑ i : ι, w i * f (z i) := by
-  rw [affineMap_decomp, map_sum]
-  simp_rw [map_smul, smul_eq_mul]
-  have hf0 : f 0 = ∑ i : ι, w i * f 0 := by
-    rw [← Finset.sum_mul, hw, one_mul]
-  rw [hf0, ← Finset.sum_add_distrib]
-  refine Finset.sum_congr rfl fun i _ => ?_
-  rw [← mul_add, ← affineMap_decomp f (z i)]
-
-private lemma affineMap_sub_smul_sub {d : ℕ}
-    (f : EuclideanSpace ℝ (Fin d) →ᵃ[ℝ] ℝ)
-    (z p q : EuclideanSpace ℝ (Fin d)) (ε : ℝ) :
-    f (z - ε • (p - q)) = f z - ε * (f p - f q) := by
-  rw [affineMap_decomp f (z - ε • (p - q)), affineMap_decomp f z,
-    affineMap_decomp f p, affineMap_decomp f q, map_sub, map_smul, map_sub, smul_eq_mul]
-  ring
-
-private lemma barycentric_iUnion_eq_convexHull {d : ℕ}
-    (v : Fin (d + 1) → EuclideanSpace ℝ (Fin d)) (hv : AffineIndependent ℝ v)
-    (e : Fin ((d + 1).factorial) ≃ Equiv.Perm (Fin (d + 1))) :
-    (⋃ idx : Fin ((d + 1).factorial), convexHull ℝ (Set.range (baryVertex v (e idx)))) =
-      convexHull ℝ (Set.range v) := by
-  apply Set.Subset.antisymm
-  · refine Set.iUnion_subset fun idx => convexHull_min ?_ (convex_convexHull ℝ _)
-    rintro y ⟨m, rfl⟩
-    exact mem_convexHull_of_exists_fintype (baryWeight m) (v ∘ e idx)
-      (baryWeight_nonneg m) (sum_baryWeight m) (fun l => ⟨e idx l, rfl⟩) rfl
-  · intro x hx
-    let B := simplexBasis v hv
-    have hB_coe : (B : Fin (d + 1) → EuclideanSpace ℝ (Fin d)) = v := rfl
-    have hxB : x ∈ convexHull ℝ (Set.range B) := by rwa [hB_coe]
-    rw [B.convexHull_eq_nonneg_coord] at hxB
-    let c : Fin (d + 1) → ℝ := fun i => B.coord i x
-    have hc_nn : ∀ i : Fin (d + 1), 0 ≤ c i := hxB
-    have hc_sum : (∑ i : Fin (d + 1), c i) = 1 := B.sum_coord_apply_eq_one x
-    have hc_comb : (∑ i : Fin (d + 1), c i • v i) = x := B.linear_combination_coord_eq_self x
-    let σ : Equiv.Perm (Fin (d + 1)) := Tuple.sort (fun i => -c i)
-    have hanti : Antitone (c ∘ σ) := by
-      intro m₁ m₂ hm
-      have hmono := Tuple.monotone_sort (fun i => -c i) hm
-      simp only [Function.comp_apply] at hmono ⊢
-      linarith
-    let β : Fin (d + 1) → ℝ := fun m =>
-      if hm : m.1 + 1 < d + 1 then c (σ m) - c (σ ⟨m.1 + 1, hm⟩) else c (σ m)
-    let α : Fin (d + 1) → ℝ := fun m => (m.1 + 1 : ℝ) * β m
-    have hβ_nn : ∀ m : Fin (d + 1), 0 ≤ β m := by
-      intro m
-      dsimp only [β]
-      split_ifs with hm
-      · have hle : m ≤ ⟨m.1 + 1, hm⟩ := Fin.le_def.mpr (Nat.le_succ m.1)
-        have hcm := hanti hle
-        simp only [Function.comp_apply] at hcm
+private lemma inner_sub_eq {d : ℕ} (v : Fin (d + 1) → EuclideanSpace ℝ (Fin d))
+    (r : ℝ) (hdist : ∀ i j : Fin (d + 1), i ≠ j → ‖v i - v j‖ = r)
+    (a b c : Fin (d + 1)) :
+    inner ℝ (v a - v c) (v b - v c) =
+      if a = c ∨ b = c then 0 else if a = b then r ^ 2 else r ^ 2 / 2 := by
+  by_cases hac : a = c
+  · subst hac; simp
+  · by_cases hbc : b = c
+    · subst hbc; simp
+    · simp only [hac, hbc, or_self, ↓reduceIte]
+      by_cases hab : a = b
+      · subst hab
+        simp only [↓reduceIte, real_inner_self_eq_norm_sq]
+        rw [hdist a c hac]
+      · simp only [hab, ↓reduceIte]
+        have h1 : ‖v a - v c‖ = r := hdist a c hac
+        have h2 : ‖v b - v c‖ = r := hdist b c hbc
+        have h3 : ‖v a - v b‖ = r := hdist a b hab
+        have hsq : ‖(v a - v c) - (v b - v c)‖ ^ 2 =
+            ‖v a - v c‖ ^ 2 - 2 * inner ℝ (v a - v c) (v b - v c) + ‖v b - v c‖ ^ 2 :=
+          norm_sub_sq_real (v a - v c) (v b - v c)
+        have hsub : (v a - v c) - (v b - v c) = v a - v b := by abel
+        rw [hsub, h1, h2, h3] at hsq
         linarith
-      · exact hc_nn (σ m)
-    have hα_nn : ∀ m : Fin (d + 1), 0 ≤ α m := fun m =>
-      mul_nonneg (by positivity) (hβ_nn m)
-    have htail : ∀ l : Fin (d + 1),
-        (∑ m : Fin (d + 1), if l.1 ≤ m.1 then β m else 0) = c (σ l) :=
-      sum_tail_diff_fin (c ∘ σ)
-    have hα_sum : (∑ m : Fin (d + 1), α m) = 1 := by
-      calc
-        (∑ m : Fin (d + 1), α m)
-            = ∑ m : Fin (d + 1),
-                β m * (∑ l : Fin (d + 1), if l.1 ≤ m.1 then (1 : ℝ) else 0) := by
-              refine Finset.sum_congr rfl fun m _ => ?_
-              rw [sum_ite_le_fin m]
-              dsimp only [α]
-              ring
-        _ = ∑ m : Fin (d + 1), ∑ l : Fin (d + 1), if l.1 ≤ m.1 then β m else 0 := by
-              refine Finset.sum_congr rfl fun m _ => ?_
-              rw [Finset.mul_sum]
-              refine Finset.sum_congr rfl fun l _ => ?_
-              split_ifs <;> ring
-        _ = ∑ l : Fin (d + 1), ∑ m : Fin (d + 1), if l.1 ≤ m.1 then β m else 0 :=
-              Finset.sum_comm
-        _ = ∑ l : Fin (d + 1), c (σ l) := by
-              refine Finset.sum_congr rfl fun l _ => htail l
-        _ = ∑ i : Fin (d + 1), c i := Equiv.sum_comp σ c
-        _ = 1 := hc_sum
-    have hα_comb : (∑ m : Fin (d + 1), α m • baryVertex v σ m) = x := by
-      calc
-        (∑ m : Fin (d + 1), α m • baryVertex v σ m)
-            = ∑ m : Fin (d + 1),
-                β m • ∑ l : Fin (d + 1), if l.1 ≤ m.1 then v (σ l) else 0 := by
-              refine Finset.sum_congr rfl fun m _ => ?_
-              rw [baryVertex_eq_inv_smul, smul_smul]
-              congr 1
-              have _hne : (m.1 + 1 : ℝ) ≠ 0 := by positivity
-              dsimp only [α]
-              field_simp
-        _ = ∑ m : Fin (d + 1), ∑ l : Fin (d + 1),
-              (if l.1 ≤ m.1 then β m else 0) • v (σ l) := by
-              refine Finset.sum_congr rfl fun m _ => ?_
-              rw [Finset.smul_sum]
-              refine Finset.sum_congr rfl fun l _ => ?_
-              split_ifs <;> simp
-        _ = ∑ l : Fin (d + 1), ∑ m : Fin (d + 1),
-              (if l.1 ≤ m.1 then β m else 0) • v (σ l) := Finset.sum_comm
-        _ = ∑ l : Fin (d + 1), c (σ l) • v (σ l) := by
-              refine Finset.sum_congr rfl fun l _ => ?_
-              rw [← Finset.sum_smul, htail l]
-        _ = ∑ i : Fin (d + 1), c i • v i := Equiv.sum_comp σ (fun i => c i • v i)
-        _ = x := hc_comb
-    rw [Set.mem_iUnion]
-    refine ⟨e.symm σ, ?_⟩
-    rw [e.apply_symm_apply]
-    exact mem_convexHull_of_exists_fintype α (baryVertex v σ) hα_nn hα_sum
-      (fun m => ⟨m, rfl⟩) hα_comb
 
-private lemma coord_baryVertex {d : ℕ}
-    (v : Fin (d + 1) → EuclideanSpace ℝ (Fin d)) (hv : AffineIndependent ℝ v)
-    (σ : Equiv.Perm (Fin (d + 1))) (k m : Fin (d + 1)) :
-    (simplexBasis v hv).coord (σ k) (baryVertex v σ m) = baryWeight m k := by
-  let B := simplexBasis v hv
-  change B.coord (σ k) (∑ l : Fin (d + 1), baryWeight m l • v (σ l)) = baryWeight m k
-  rw [affineMap_sum_smul (B.coord (σ k)) (sum_baryWeight m)]
-  have hterm : ∀ l : Fin (d + 1),
-      baryWeight m l * B.coord (σ k) (v (σ l)) = if l = k then baryWeight m l else 0 := by
-    intro l
-    by_cases hlk : l = k
-    · subst hlk
-      have heq : B.coord (σ l) (B (σ l)) = 1 := B.coord_apply_eq (σ l)
-      change baryWeight m l * B.coord (σ l) (B (σ l)) = _
-      rw [heq, mul_one, if_pos rfl]
-    · have hne : σ k ≠ σ l := fun h => hlk (σ.injective h).symm
-      have h0 : B.coord (σ k) (B (σ l)) = 0 := B.coord_apply_ne hne
-      change baryWeight m l * B.coord (σ k) (B (σ l)) = _
-      rw [h0, mul_zero, if_neg hlk]
-  simp_rw [hterm, Finset.sum_ite_eq', Finset.mem_univ, if_true]
+private noncomputable def baryVert {d : ℕ} (v : Fin (d + 1) → EuclideanSpace ℝ (Fin d))
+    (σ : Equiv.Perm (Fin (d + 1))) (j : Fin (d + 1)) : EuclideanSpace ℝ (Fin d) :=
+  (((j : ℕ) + 1 : ℝ)⁻¹) • ∑ m ∈ Finset.univ.filter (fun m : Fin (d + 1) => m ≤ j), v (σ m)
 
-private lemma antitone_coord_on_barycentric {d : ℕ}
-    (v : Fin (d + 1) → EuclideanSpace ℝ (Fin d)) (hv : AffineIndependent ℝ v)
-    (σ : Equiv.Perm (Fin (d + 1))) {z : EuclideanSpace ℝ (Fin d)}
-    (hz : z ∈ convexHull ℝ (Set.range (baryVertex v σ))) :
-    Antitone (fun k : Fin (d + 1) => (simplexBasis v hv).coord (σ k) z) := by
-  let B := simplexBasis v hv
-  intro k₁ k₂ hk
-  have hconv : Convex ℝ {x : EuclideanSpace ℝ (Fin d) | B.coord (σ k₂) x ≤ B.coord (σ k₁) x} := by
-    intro x hx y hy a b ha hb hab
-    change B.coord (σ k₂) x ≤ B.coord (σ k₁) x at hx
-    change B.coord (σ k₂) y ≤ B.coord (σ k₁) y at hy
-    change B.coord (σ k₂) (a • x + b • y) ≤ B.coord (σ k₁) (a • x + b • y)
-    have hf₁ : B.coord (σ k₁) (a • x + b • y) =
-        a * B.coord (σ k₁) x + b * B.coord (σ k₁) y := by
-      have h0 : B.coord (σ k₁) 0 = (a + b) * B.coord (σ k₁) 0 := by rw [hab, one_mul]
-      rw [affineMap_decomp (B.coord (σ k₁)) (a • x + b • y),
-        affineMap_decomp (B.coord (σ k₁)) x, affineMap_decomp (B.coord (σ k₁)) y,
-        map_add, map_smul, map_smul, smul_eq_mul, smul_eq_mul]
-      nth_rw 1 [h0]
+private lemma baryVert_sub_base {d : ℕ} (v : Fin (d + 1) → EuclideanSpace ℝ (Fin d))
+    (σ : Equiv.Perm (Fin (d + 1))) (j : Fin (d + 1)) :
+    baryVert v σ j - v (σ 0) =
+      (((j : ℕ) + 1 : ℝ)⁻¹) •
+        ∑ m ∈ Finset.univ.filter (fun m : Fin (d + 1) => m ≤ j), (v (σ m) - v (σ 0)) := by
+  unfold baryVert
+  have hcard : (Finset.univ.filter (fun m : Fin (d + 1) => m ≤ j)).card = (j : ℕ) + 1 := by
+    have hset : Finset.univ.filter (fun m : Fin (d + 1) => m ≤ j) = Finset.Iic j := by
+      ext m; simp
+    rw [hset, Fin.card_Iic]
+  have hpos : ((j : ℕ) + 1 : ℝ) ≠ 0 := by positivity
+  rw [Finset.sum_sub_distrib, Finset.sum_const, hcard, ← Nat.cast_smul_eq_nsmul ℝ, smul_sub,
+    smul_smul, Nat.cast_add, Nat.cast_one, inv_mul_cancel₀ hpos, one_smul]
+
+private lemma baryVert_diff_eq {d : ℕ} (v : Fin (d + 1) → EuclideanSpace ℝ (Fin d))
+    (σ : Equiv.Perm (Fin (d + 1))) (i : Fin d) :
+    baryVert v σ i.succ - baryVert v σ i.castSucc =
+      (((i : ℕ) + 2 : ℝ)⁻¹) •
+        ((v (σ i.succ) - v (σ 0)) -
+          (((i : ℕ) + 1 : ℝ)⁻¹) •
+            ∑ m ∈ Finset.univ.filter (fun m : Fin (d + 1) => m ≤ i.castSucc),
+              (v (σ m) - v (σ 0))) := by
+  have hsub : baryVert v σ i.succ - baryVert v σ i.castSucc =
+      (baryVert v σ i.succ - v (σ 0)) - (baryVert v σ i.castSucc - v (σ 0)) := by abel
+  rw [hsub, baryVert_sub_base, baryVert_sub_base]
+  have hsplit :
+      Finset.univ.filter (fun m : Fin (d + 1) => m ≤ i.succ) =
+        insert i.succ (Finset.univ.filter (fun m : Fin (d + 1) => m ≤ i.castSucc)) := by
+    ext m
+    simp only [Finset.mem_filter, Finset.mem_univ, true_and, Finset.mem_insert, Fin.le_def,
+      Fin.val_succ, Fin.val_castSucc, Fin.ext_iff]
+    omega
+  have hnotmem : i.succ ∉ Finset.univ.filter (fun m : Fin (d + 1) => m ≤ i.castSucc) := by
+    simp [Fin.le_def]
+  rw [hsplit, Finset.sum_insert hnotmem]
+  set S : EuclideanSpace ℝ (Fin d) :=
+    ∑ m ∈ Finset.univ.filter (fun m : Fin (d + 1) => m ≤ i.castSucc), (v (σ m) - v (σ 0))
+  set u : EuclideanSpace ℝ (Fin d) := v (σ i.succ) - v (σ 0)
+  have h1 : (((i : ℕ) : ℝ) + 1) ≠ 0 := by positivity
+  have h2 : (((i : ℕ) : ℝ) + 2) ≠ 0 := by positivity
+  have h12 : (((i : ℕ) : ℝ) + 1 + 1) = ((i : ℕ) : ℝ) + 2 := by ring
+  simp only [Fin.val_succ, Fin.val_castSucc, Nat.cast_add, Nat.cast_one, h12]
+  have hc : (((i : ℕ) : ℝ) + 2)⁻¹ - (((i : ℕ) : ℝ) + 1)⁻¹ =
+      -((((i : ℕ) : ℝ) + 2)⁻¹ * (((i : ℕ) : ℝ) + 1)⁻¹) := by
+    field_simp
+    ring
+  calc
+    (((i : ℕ) : ℝ) + 2)⁻¹ • (u + S) - (((i : ℕ) : ℝ) + 1)⁻¹ • S
+      = (((i : ℕ) : ℝ) + 2)⁻¹ • u +
+          ((((i : ℕ) : ℝ) + 2)⁻¹ - (((i : ℕ) : ℝ) + 1)⁻¹) • S := by
+        rw [smul_add, sub_smul]; abel
+    _ = (((i : ℕ) : ℝ) + 2)⁻¹ • u +
+          (-((((i : ℕ) : ℝ) + 2)⁻¹ * (((i : ℕ) : ℝ) + 1)⁻¹)) • S := by rw [hc]
+    _ = (((i : ℕ) : ℝ) + 2)⁻¹ • (u - (((i : ℕ) : ℝ) + 1)⁻¹ • S) := by
+        rw [neg_smul, ← sub_eq_add_neg, ← smul_smul, ← smul_sub]
+
+private lemma baryVert_diff_inner_le {d : ℕ} (v : Fin (d + 1) → EuclideanSpace ℝ (Fin d))
+    (r : ℝ) (hdist : ∀ i j : Fin (d + 1), i ≠ j → ‖v i - v j‖ = r)
+    (σ : Equiv.Perm (Fin (d + 1))) (i : Fin d) (l : Fin (d + 1)) (hl : l ≤ i.castSucc) :
+    inner ℝ (baryVert v σ i.succ - baryVert v σ i.castSucc) (v (σ l) - v (σ 0)) = 0 := by
+  rw [baryVert_diff_eq]
+  rw [inner_smul_left, RCLike.conj_to_real, inner_sub_left, inner_smul_left, RCLike.conj_to_real,
+    sum_inner]
+  by_cases hl0 : l = 0
+  · subst hl0; simp
+  · have hne_il : σ i.succ ≠ σ l := fun h => by
+      have := σ.injective h
+      have hval : (i.succ : ℕ) = (l : ℕ) := congr_arg Fin.val this
+      have hle : (l : ℕ) ≤ (i.castSucc : ℕ) := hl
+      simp at hval hle; omega
+    have hne_i0 : σ i.succ ≠ σ 0 := fun h => by
+      have := σ.injective h
+      have hval : (i.succ : ℕ) = 0 := congr_arg Fin.val this
+      simp at hval
+    have hne_l0 : σ l ≠ σ 0 := fun h => hl0 (σ.injective h)
+    have hfirst : inner ℝ (v (σ i.succ) - v (σ 0)) (v (σ l) - v (σ 0)) = r ^ 2 / 2 := by
+      rw [inner_sub_eq v r hdist]
+      simp [hne_i0, hne_l0, hne_il]
+    set F := Finset.univ.filter (fun m : Fin (d + 1) => m ≤ i.castSucc)
+    have h0mem : (0 : Fin (d + 1)) ∈ F := by simp [F]
+    have hlmem : l ∈ F := by simp [F, hl]
+    have hFcard : F.card = (i : ℕ) + 1 := by
+      have hset : F = Finset.Iic i.castSucc := by ext m; simp [F]
+      rw [hset, Fin.card_Iic, Fin.val_castSucc]
+    have hsum : ∑ m ∈ F, inner ℝ (v (σ m) - v (σ 0)) (v (σ l) - v (σ 0)) =
+        ((i : ℕ) + 1 : ℝ) * (r ^ 2 / 2) := by
+      have hterm : ∀ m ∈ F, inner ℝ (v (σ m) - v (σ 0)) (v (σ l) - v (σ 0)) =
+          (if m = 0 then (0 : ℝ) else r ^ 2 / 2) + (if m = l then r ^ 2 / 2 else 0) := by
+        intro m _
+        rw [inner_sub_eq v r hdist]
+        by_cases hm0 : m = 0
+        · subst hm0
+          have h0l : (0 : Fin (d + 1)) ≠ l := Ne.symm hl0
+          simp [h0l]
+        · have hne_m0 : σ m ≠ σ 0 := fun h => hm0 (σ.injective h)
+          by_cases hml : m = l
+          · subst hml
+            simp only [hne_m0, or_self, ↓reduceIte, hm0]
+            ring
+          · have hne_ml : σ m ≠ σ l := fun h => hml (σ.injective h)
+            simp [hne_m0, hne_l0, hne_ml, hm0, hml]
+      rw [Finset.sum_congr rfl hterm, Finset.sum_add_distrib]
+      have hs1 : ∑ m ∈ F, (if m = 0 then (0 : ℝ) else r ^ 2 / 2) =
+          ((F.card : ℝ) - 1) * (r ^ 2 / 2) := by
+        rw [Finset.sum_ite, Finset.sum_const_zero, zero_add, Finset.sum_const, nsmul_eq_mul]
+        have hfilt : F.filter (fun m => m ≠ 0) = F.erase 0 := by
+          ext m; simp [and_comm]
+        rw [hfilt, Finset.card_erase_of_mem h0mem]
+        have hpos : 1 ≤ F.card := Finset.one_le_card.mpr ⟨0, h0mem⟩
+        rw [Nat.cast_sub hpos, Nat.cast_one]
+      have hs2 : ∑ m ∈ F, (if m = l then r ^ 2 / 2 else (0 : ℝ)) = r ^ 2 / 2 := by
+        simp [hlmem]
+      rw [hs1, hs2, hFcard]
+      push_cast
       ring
-    have hf₂ : B.coord (σ k₂) (a • x + b • y) =
-        a * B.coord (σ k₂) x + b * B.coord (σ k₂) y := by
-      have h0 : B.coord (σ k₂) 0 = (a + b) * B.coord (σ k₂) 0 := by rw [hab, one_mul]
-      rw [affineMap_decomp (B.coord (σ k₂)) (a • x + b • y),
-        affineMap_decomp (B.coord (σ k₂)) x, affineMap_decomp (B.coord (σ k₂)) y,
-        map_add, map_smul, map_smul, smul_eq_mul, smul_eq_mul]
-      nth_rw 1 [h0]
-      ring
-    rw [hf₁, hf₂]
-    nlinarith
-  have hsub :
-      convexHull ℝ (Set.range (baryVertex v σ)) ⊆
-        {x : EuclideanSpace ℝ (Fin d) | B.coord (σ k₂) x ≤ B.coord (σ k₁) x} := by
-    refine convexHull_min ?_ hconv
-    rintro x ⟨m, rfl⟩
-    change B.coord (σ k₂) (baryVertex v σ m) ≤ B.coord (σ k₁) (baryVertex v σ m)
-    rw [coord_baryVertex v hv σ k₂ m, coord_baryVertex v hv σ k₁ m]
-    dsimp only [baryWeight]
-    by_cases hk₂ : k₂.1 ≤ m.1
-    · have hk₁ : k₁.1 ≤ m.1 := le_trans (Fin.le_def.mp hk) hk₂
-      simp [hk₁, hk₂]
-    · simp only [hk₂, ↓reduceIte]
-      split_ifs
-      · positivity
-      · exact le_refl 0
-  exact hsub hz
+    rw [hfirst, hsum]
+    have hpos : ((i : ℕ) + 1 : ℝ) ≠ 0 := by positivity
+    rw [← mul_assoc, inv_mul_cancel₀ hpos, one_mul, sub_self, mul_zero]
 
-private lemma strictAnti_coord_on_interior_barycentric {d : ℕ}
-    (v : Fin (d + 1) → EuclideanSpace ℝ (Fin d)) (hv : AffineIndependent ℝ v)
-    (σ : Equiv.Perm (Fin (d + 1))) {z : EuclideanSpace ℝ (Fin d)}
-    (hz : z ∈ interior (convexHull ℝ (Set.range (baryVertex v σ)))) :
-    StrictAnti (fun k : Fin (d + 1) => (simplexBasis v hv).coord (σ k) z) := by
-  let B := simplexBasis v hv
-  intro k₁ k₂ hk
-  have hk_ne : k₁ ≠ k₂ := ne_of_lt hk
-  have hσ_ne : σ k₁ ≠ σ k₂ := fun h => hk_ne (σ.injective h)
-  let u : EuclideanSpace ℝ (Fin d) := v (σ k₁) - v (σ k₂)
-  have hu_ne : u ≠ 0 := sub_ne_zero.mpr fun h => hσ_ne (hv.injective h)
-  have hu_pos : 0 < ‖u‖ := norm_pos_iff.mpr hu_ne
-  rcases Metric.isOpen_iff.mp isOpen_interior z hz with ⟨r, hr_pos, hball⟩
-  let ε : ℝ := r / (2 * ‖u‖)
-  have hε_pos : 0 < ε := div_pos hr_pos (mul_pos zero_lt_two hu_pos)
-  let y : EuclideanSpace ℝ (Fin d) := z - ε • u
-  have hy_ball : y ∈ Metric.ball z r := by
-    rw [Metric.mem_ball, dist_eq_norm]
-    have hdiff : y - z = -(ε • u) := by dsimp only [y]; abel
-    rw [hdiff, norm_neg, norm_smul, Real.norm_eq_abs, abs_of_pos hε_pos]
-    have hεu : ε * ‖u‖ = r / 2 := by
-      dsimp only [ε]
-      field_simp [hu_pos.ne']
+private lemma baryVert_diff_ne_zero {d : ℕ} (v : Fin (d + 1) → EuclideanSpace ℝ (Fin d))
+    (r : ℝ) (hr : 0 < r) (hdist : ∀ i j : Fin (d + 1), i ≠ j → ‖v i - v j‖ = r)
+    (σ : Equiv.Perm (Fin (d + 1))) (i : Fin d) :
+    baryVert v σ i.succ - baryVert v σ i.castSucc ≠ 0 := by
+  intro hzero
+  have h0 : inner ℝ (baryVert v σ i.succ - baryVert v σ i.castSucc) (v (σ i.succ) - v (σ 0)) = 0 := by
+    rw [hzero, inner_zero_left]
+  rw [baryVert_diff_eq, inner_smul_left, RCLike.conj_to_real, inner_sub_left, inner_smul_left,
+    RCLike.conj_to_real, sum_inner] at h0
+  have hne_i0 : σ i.succ ≠ σ 0 := fun h => by
+    have := σ.injective h
+    have hval : (i.succ : ℕ) = 0 := congr_arg Fin.val this
+    simp at hval
+  have hfirst : inner ℝ (v (σ i.succ) - v (σ 0)) (v (σ i.succ) - v (σ 0)) = r ^ 2 := by
+    rw [inner_sub_eq v r hdist]
+    simp [hne_i0]
+  set F := Finset.univ.filter (fun m : Fin (d + 1) => m ≤ i.castSucc)
+  have h0mem : (0 : Fin (d + 1)) ∈ F := by simp [F]
+  have hFcard : F.card = (i : ℕ) + 1 := by
+    have hset : F = Finset.Iic i.castSucc := by ext m; simp [F]
+    rw [hset, Fin.card_Iic, Fin.val_castSucc]
+  have hsum : ∑ m ∈ F, inner ℝ (v (σ m) - v (σ 0)) (v (σ i.succ) - v (σ 0)) =
+      (i : ℝ) * (r ^ 2 / 2) := by
+    have hterm : ∀ m ∈ F, inner ℝ (v (σ m) - v (σ 0)) (v (σ i.succ) - v (σ 0)) =
+        if m = 0 then (0 : ℝ) else r ^ 2 / 2 := by
+      intro m hm
+      rw [inner_sub_eq v r hdist]
+      by_cases hm0 : m = 0
+      · subst hm0; simp
+      · have hne_m0 : σ m ≠ σ 0 := fun h => hm0 (σ.injective h)
+        have hne_mi : σ m ≠ σ i.succ := fun h => by
+          have := σ.injective h
+          have hle : (m : ℕ) ≤ (i.castSucc : ℕ) := (Finset.mem_filter.mp hm).2
+          have hval : (m : ℕ) = (i.succ : ℕ) := congr_arg Fin.val this
+          simp at hle hval; omega
+        simp [hne_m0, hne_i0, hne_mi, hm0]
+    rw [Finset.sum_congr rfl hterm, Finset.sum_ite, Finset.sum_const_zero, zero_add,
+      Finset.sum_const, nsmul_eq_mul]
+    have hfilt : F.filter (fun m => m ≠ 0) = F.erase 0 := by ext m; simp [and_comm]
+    rw [hfilt, Finset.card_erase_of_mem h0mem, hFcard]
+    simp
+  rw [hfirst, hsum] at h0
+  have hpos1 : (0 : ℝ) < ((i : ℕ) + 1 : ℝ) := by positivity
+  have hpos2 : (0 : ℝ) < ((i : ℕ) + 2 : ℝ) := by positivity
+  have hmul : (((i : ℕ) + 2 : ℝ)⁻¹) ≠ 0 := inv_ne_zero hpos2.ne'
+  rcases mul_eq_zero.mp h0 with h | h
+  · exact hmul h
+  · have hpos_r2 : (0 : ℝ) < r ^ 2 := sq_pos_of_pos hr
+    have hmul_pos : 0 < ((i : ℕ) + 1 : ℝ) * (r ^ 2 - ((i : ℕ) + 1 : ℝ)⁻¹ * ((i : ℝ) * (r ^ 2 / 2))) := by
+      have : ((i : ℕ) + 1 : ℝ) * (r ^ 2 - ((i : ℕ) + 1 : ℝ)⁻¹ * ((i : ℝ) * (r ^ 2 / 2))) =
+          ((i : ℕ) + 2 : ℝ) * (r ^ 2 / 2) := by
+        field_simp [hpos1.ne']
+        ring
+      rw [this]
+      positivity
+    rw [h, mul_zero] at hmul_pos
+    exact lt_irrefl 0 hmul_pos
+
+private lemma baryVert_isOrthoscheme {d : ℕ} (v : Fin (d + 1) → EuclideanSpace ℝ (Fin d))
+    (r : ℝ) (hr : 0 < r) (hdist : ∀ i j : Fin (d + 1), i ≠ j → ‖v i - v j‖ = r)
+    (σ : Equiv.Perm (Fin (d + 1))) :
+    IsOrthoscheme (convexHull ℝ (Set.range (baryVert v σ))) := by
+  refine ⟨baryVert v σ, fun i => baryVert_diff_ne_zero v r hr hdist σ i, ?_, rfl⟩
+  have hlt : ∀ i j : Fin d, j < i →
+      inner ℝ (baryVert v σ i.succ - baryVert v σ i.castSucc)
+        (baryVert v σ j.succ - baryVert v σ j.castSucc) = 0 := by
+    intro i j hji
+    rw [baryVert_diff_eq v σ j, inner_smul_right, inner_sub_right, inner_smul_right, inner_sum]
+    have hj1 : j.succ ≤ i.castSucc := by
+      change (j.succ : ℕ) ≤ (i.castSucc : ℕ)
+      have : (j : ℕ) < (i : ℕ) := hji
+      simp; omega
+    rw [baryVert_diff_inner_le v r hdist σ i j.succ hj1]
+    have hsum0 : ∑ m ∈ Finset.univ.filter (fun m : Fin (d + 1) => m ≤ j.castSucc),
+        inner ℝ (baryVert v σ i.succ - baryVert v σ i.castSucc) (v (σ m) - v (σ 0)) = 0 := by
+      apply Finset.sum_eq_zero
+      intro m hm
+      have hmj : m ≤ j.castSucc := (Finset.mem_filter.mp hm).2
+      have hmi : m ≤ i.castSucc := hmj.trans (le_trans (Fin.castSucc_le_succ j) hj1)
+      exact baryVert_diff_inner_le v r hdist σ i m hmi
+    rw [hsum0, mul_zero, sub_self, mul_zero]
+  intro i j hij
+  rcases lt_or_gt_of_ne hij with h | h
+  · rw [real_inner_comm]
+    exact hlt j i h
+  · exact hlt i j h
+
+private lemma baryVert_mem_convexHull {d : ℕ} (v : Fin (d + 1) → EuclideanSpace ℝ (Fin d))
+    (σ : Equiv.Perm (Fin (d + 1))) (j : Fin (d + 1)) :
+    baryVert v σ j ∈ convexHull ℝ (Set.range v) := by
+  set F := Finset.univ.filter (fun m : Fin (d + 1) => m ≤ j)
+  have hFcard : F.card = (j : ℕ) + 1 := by
+    have hset : F = Finset.Iic j := by ext m; simp [F]
+    rw [hset, Fin.card_Iic]
+  have hmem : F.centerMass (fun _ => (1 : ℝ)) (fun m => v (σ m)) ∈
+      convexHull ℝ (Set.range v) := by
+    refine Convex.centerMass_mem (convex_convexHull ℝ (Set.range v)) ?_ ?_ ?_
+    · intro m _; norm_num
+    · rw [Finset.sum_const, nsmul_eq_mul, mul_one, hFcard]; positivity
+    · intro m _; exact subset_convexHull ℝ (Set.range v) ⟨σ m, rfl⟩
+  have heq : F.centerMass (fun _ => (1 : ℝ)) (fun m => v (σ m)) = baryVert v σ j := by
+    unfold Finset.centerMass baryVert
+    simp [Finset.sum_const, hFcard, F]
+  rwa [heq] at hmem
+
+private lemma baryVert_inner_ge {d : ℕ} (v : Fin (d + 1) → EuclideanSpace ℝ (Fin d))
+    (r : ℝ) (hdist : ∀ i j : Fin (d + 1), i ≠ j → ‖v i - v j‖ = r)
+    (σ : Equiv.Perm (Fin (d + 1))) (a b : Fin (d + 1)) (hab : σ.symm a < σ.symm b)
+    (j : Fin (d + 1)) :
+    r ^ 2 / 2 ≤ inner ℝ (baryVert v σ j - v b) (v a - v b) := by
+  have hne : a ≠ b := fun h => by subst h; exact lt_irrefl _ hab
+  set F := Finset.univ.filter (fun m : Fin (d + 1) => m ≤ j)
+  have hFcard : F.card = (j : ℕ) + 1 := by
+    have hset : F = Finset.Iic j := by ext m; simp [F]
+    rw [hset, Fin.card_Iic]
+  have hpos : (0 : ℝ) < ((j : ℕ) + 1 : ℝ) := by positivity
+  have hsub : baryVert v σ j - v b =
+      (((j : ℕ) + 1 : ℝ)⁻¹) • ∑ m ∈ F, (v (σ m) - v b) := by
+    unfold baryVert
+    rw [Finset.sum_sub_distrib, Finset.sum_const, hFcard, ← Nat.cast_smul_eq_nsmul ℝ, smul_sub,
+      smul_smul, Nat.cast_add, Nat.cast_one, inv_mul_cancel₀ hpos.ne', one_smul]
+  rw [hsub, inner_smul_left, RCLike.conj_to_real, sum_inner]
+  rw [inv_mul_eq_div, le_div_iff₀ hpos]
+  have hterm : ∀ m ∈ F, inner ℝ (v (σ m) - v b) (v a - v b) =
+      r ^ 2 / 2 + (if m = σ.symm a then r ^ 2 / 2 else 0) -
+        (if m = σ.symm b then r ^ 2 / 2 else 0) := by
+    intro m _
+    rw [inner_sub_eq v r hdist]
+    by_cases hmb : m = σ.symm b
+    · subst hmb
+      have hba : σ.symm b ≠ σ.symm a := ne_of_gt hab
+      simp [hba]
+    · have hne_mb : σ m ≠ b := fun h => hmb (by rw [← h, Equiv.symm_apply_apply])
+      by_cases hma : m = σ.symm a
+      · subst hma
+        simp only [Equiv.apply_symm_apply, hne, or_self, ↓reduceIte, hmb]
+        ring
+      · have hne_ma : σ m ≠ a := fun h => hma (by rw [← h, Equiv.symm_apply_apply])
+        simp [hne_mb, hne, hne_ma, hma, hmb]
+  rw [Finset.sum_congr rfl hterm, Finset.sum_sub_distrib, Finset.sum_add_distrib,
+    Finset.sum_const, hFcard, nsmul_eq_mul]
+  have hite_a : ∑ m ∈ F, (if m = σ.symm a then r ^ 2 / 2 else (0 : ℝ)) =
+      if σ.symm a ∈ F then r ^ 2 / 2 else 0 := by simp
+  have hite_b : ∑ m ∈ F, (if m = σ.symm b then r ^ 2 / 2 else (0 : ℝ)) =
+      if σ.symm b ∈ F then r ^ 2 / 2 else 0 := by simp
+  rw [hite_a, hite_b]
+  have hmono : σ.symm b ∈ F → σ.symm a ∈ F := by
+    intro hb
+    simp only [F, Finset.mem_filter, Finset.mem_univ, true_and] at hb ⊢
+    exact (le_of_lt hab).trans hb
+  by_cases hb : σ.symm b ∈ F
+  · have ha : σ.symm a ∈ F := hmono hb
+    simp [ha, hb]
     linarith
-  have hy_mem : y ∈ convexHull ℝ (Set.range (baryVertex v σ)) :=
-    interior_subset (hball hy_ball)
-  have hy_le : B.coord (σ k₂) y ≤ B.coord (σ k₁) y :=
-    antitone_coord_on_barycentric v hv σ hy_mem (le_of_lt hk)
-  have hc₁ : B.coord (σ k₁) y = B.coord (σ k₁) z - ε := by
-    dsimp only [y, u]
-    rw [affineMap_sub_smul_sub]
-    have h11 : B.coord (σ k₁) (B (σ k₁)) = 1 := B.coord_apply_eq (σ k₁)
-    have h12 : B.coord (σ k₁) (B (σ k₂)) = 0 := B.coord_apply_ne hσ_ne
-    change B.coord (σ k₁) z - ε * (B.coord (σ k₁) (B (σ k₁)) - B.coord (σ k₁) (B (σ k₂))) = _
-    rw [h11, h12]
-    ring
-  have hc₂ : B.coord (σ k₂) y = B.coord (σ k₂) z + ε := by
-    dsimp only [y, u]
-    rw [affineMap_sub_smul_sub]
-    have h21 : B.coord (σ k₂) (B (σ k₁)) = 0 := B.coord_apply_ne hσ_ne.symm
-    have h22 : B.coord (σ k₂) (B (σ k₂)) = 1 := B.coord_apply_eq (σ k₂)
-    change B.coord (σ k₂) z - ε * (B.coord (σ k₂) (B (σ k₁)) - B.coord (σ k₂) (B (σ k₂))) = _
-    rw [h21, h22]
-    ring
+  · by_cases ha : σ.symm a ∈ F
+    · simp [ha, hb]
+      nlinarith [sq_nonneg r]
+    · simp [ha, hb]
+      linarith
+
+private lemma mem_barySimplex_of_antitone {d : ℕ} (v : Fin (d + 1) → EuclideanSpace ℝ (Fin d))
+    (σ : Equiv.Perm (Fin (d + 1))) (c : Fin (d + 1) → ℝ)
+    (hc0 : ∀ i, 0 ≤ c i) (hcsum : ∑ i, c i = 1) (hant : Antitone (fun i => c (σ i))) :
+    ∑ i, c i • v i ∈ convexHull ℝ (Set.range (baryVert v σ)) := by
+  let μ : Fin (d + 1) → ℝ := fun j =>
+    if h : (j : ℕ) < d then
+      (((j : ℕ) + 1 : ℝ)) * (c (σ j) - c (σ ⟨(j : ℕ) + 1, by omega⟩))
+    else
+      (((d : ℕ) + 1 : ℝ)) * c (σ j)
+  have hμ0 : ∀ j, 0 ≤ μ j := by
+    intro j
+    dsimp [μ]
+    split_ifs with h
+    · apply mul_nonneg (by positivity)
+      have hle : j ≤ ⟨(j : ℕ) + 1, by omega⟩ := by
+        change (j : ℕ) ≤ (j : ℕ) + 1; omega
+      linarith [hant hle]
+    · exact mul_nonneg (by positivity) (hc0 _)
+  have htel_m : ∀ m : Fin (d + 1),
+      ∑ j ∈ Finset.univ.filter (fun j : Fin (d + 1) => m ≤ j),
+        (if h : (j : ℕ) < d then c (σ j) - c (σ ⟨(j : ℕ) + 1, by omega⟩) else c (σ j)) =
+      c (σ m) := by
+    intro m
+    have htel : ∀ k : ℕ, (hk : k ≤ d) →
+        ∑ j ∈ Finset.univ.filter (fun j : Fin (d + 1) => d - k ≤ (j : ℕ)),
+          (if h : (j : ℕ) < d then c (σ j) - c (σ ⟨(j : ℕ) + 1, by omega⟩) else c (σ j)) =
+        c (σ ⟨d - k, by omega⟩) := by
+      intro k
+      induction k with
+      | zero =>
+        intro _
+        have hf : Finset.univ.filter (fun j : Fin (d + 1) => d - 0 ≤ (j : ℕ)) =
+            {⟨d, by omega⟩} := by
+          ext j; simp [Fin.ext_iff]; omega
+        rw [hf, Finset.sum_singleton]; simp
+      | succ k ih =>
+        intro hk
+        have hlt : d - (k + 1) < d := by omega
+        set a : Fin (d + 1) := ⟨d - (k + 1), by omega⟩
+        have hsplit : Finset.univ.filter (fun j : Fin (d + 1) => d - (k + 1) ≤ (j : ℕ)) =
+            insert a (Finset.univ.filter (fun j : Fin (d + 1) => d - k ≤ (j : ℕ))) := by
+          ext j
+          simp only [Finset.mem_filter, Finset.mem_univ, true_and, Finset.mem_insert,
+            Fin.ext_iff, a]
+          omega
+        have hnot : a ∉ Finset.univ.filter (fun j : Fin (d + 1) => d - k ≤ (j : ℕ)) := by
+          simp only [Finset.mem_filter, Finset.mem_univ, true_and, a]; omega
+        rw [hsplit, Finset.sum_insert hnot, ih (by omega)]
+        simp only [a, hlt, ↓reduceDIte]
+        have heq_idx : (⟨d - (k + 1) + 1, by omega⟩ : Fin (d + 1)) = ⟨d - k, by omega⟩ := by
+          apply Fin.ext; dsimp; omega
+        rw [heq_idx]; ring
+    have hm_le : (m : ℕ) ≤ d := Nat.lt_succ_iff.mp m.isLt
+    have hspec := htel (d - (m : ℕ)) (Nat.sub_le d m)
+    have hdm : d - (d - (m : ℕ)) = (m : ℕ) := Nat.sub_sub_self hm_le
+    have hfin : (⟨d - (d - (m : ℕ)), by omega⟩ : Fin (d + 1)) = m := by ext; exact hdm
+    have hfilt : Finset.univ.filter (fun j : Fin (d + 1) => m ≤ j) =
+        Finset.univ.filter (fun j : Fin (d + 1) => d - (d - (m : ℕ)) ≤ (j : ℕ)) := by
+      ext j; simp only [Finset.mem_filter, Finset.mem_univ, true_and, hdm, Fin.le_def]
+    rw [hfilt, hspec, hfin]
+  have hcomb : ∑ j : Fin (d + 1), μ j • baryVert v σ j = ∑ m : Fin (d + 1), c (σ m) • v (σ m) := by
+    have hstep : ∀ j : Fin (d + 1), μ j • baryVert v σ j =
+        (if h : (j : ℕ) < d then (c (σ j) - c (σ ⟨(j : ℕ) + 1, by omega⟩)) else c (σ j)) •
+          ∑ m ∈ Finset.univ.filter (fun m : Fin (d + 1) => m ≤ j), v (σ m) := by
+      intro j
+      dsimp [μ, baryVert]
+      split_ifs with h
+      · rw [smul_smul]; congr 1
+        have hpos : (((j : ℕ) : ℝ) + 1) ≠ 0 := by positivity
+        field_simp [hpos]
+      · have hjd : (j : ℕ) = d := by omega
+        rw [hjd, smul_smul]; congr 1
+        have hpos : ((d : ℝ) + 1) ≠ 0 := by positivity
+        field_simp [hpos]
+    rw [Finset.sum_congr rfl (fun j _ => hstep j)]
+    simp_rw [Finset.smul_sum]
+    have hswap :
+        ∑ j : Fin (d + 1),
+          ∑ m ∈ Finset.univ.filter (fun m : Fin (d + 1) => m ≤ j),
+            (if h : (j : ℕ) < d then c (σ j) - c (σ ⟨(j : ℕ) + 1, by omega⟩) else c (σ j)) •
+              v (σ m) =
+        ∑ m : Fin (d + 1),
+          (∑ j ∈ Finset.univ.filter (fun j : Fin (d + 1) => m ≤ j),
+            (if h : (j : ℕ) < d then c (σ j) - c (σ ⟨(j : ℕ) + 1, by omega⟩) else c (σ j))) •
+              v (σ m) := by
+      simp only [Finset.sum_smul, Finset.sum_filter, ite_smul, zero_smul]
+      exact Finset.sum_comm
+    rw [hswap]
+    exact Finset.sum_congr rfl (fun m _ => by rw [htel_m m])
+  have hμsum : ∑ j : Fin (d + 1), μ j = 1 := by
+    have h1 : ∀ j : Fin (d + 1), μ j =
+        ∑ _m ∈ Finset.univ.filter (fun m : Fin (d + 1) => m ≤ j),
+          (if h : (j : ℕ) < d then c (σ j) - c (σ ⟨(j : ℕ) + 1, by omega⟩) else c (σ j)) := by
+      intro j
+      have hcard : (Finset.univ.filter (fun m : Fin (d + 1) => m ≤ j)).card = (j : ℕ) + 1 := by
+        have hset : Finset.univ.filter (fun m : Fin (d + 1) => m ≤ j) = Finset.Iic j := by
+          ext m; simp
+        rw [hset, Fin.card_Iic]
+      rw [Finset.sum_const, hcard, nsmul_eq_mul]
+      dsimp [μ]
+      split_ifs with h
+      · push_cast; ring
+      · have hjd : (j : ℕ) = d := by omega
+        rw [hjd]; push_cast; ring
+    rw [Finset.sum_congr rfl (fun j _ => h1 j)]
+    have hcomm_sum :
+        ∑ j : Fin (d + 1), ∑ _m ∈ Finset.univ.filter (fun m : Fin (d + 1) => m ≤ j),
+          (if h : (j : ℕ) < d then c (σ j) - c (σ ⟨(j : ℕ) + 1, by omega⟩) else c (σ j)) =
+        ∑ m : Fin (d + 1), ∑ j ∈ Finset.univ.filter (fun j : Fin (d + 1) => m ≤ j),
+          (if h : (j : ℕ) < d then c (σ j) - c (σ ⟨(j : ℕ) + 1, by omega⟩) else c (σ j)) := by
+      simp_rw [Finset.sum_filter]
+      exact Finset.sum_comm
+    rw [hcomm_sum, Finset.sum_congr rfl (fun m _ => htel_m m), Equiv.sum_comp σ c]
+    exact hcsum
+  have hmem := Convex.sum_mem (convex_convexHull ℝ (Set.range (baryVert v σ)))
+    (fun j _ => hμ0 j) hμsum (fun j _ => subset_convexHull ℝ _ ⟨j, rfl⟩)
+  rw [hcomb, Equiv.sum_comp σ (fun i => c i • v i)] at hmem
+  exact hmem
+
+private lemma exists_perm_disagreement {n : ℕ} (σ₁ σ₂ : Equiv.Perm (Fin n)) (hne : σ₁ ≠ σ₂) :
+    ∃ a b : Fin n, σ₁.symm a < σ₁.symm b ∧ σ₂.symm b < σ₂.symm a := by
+  by_contra h
+  push Not at h
+  let f : Equiv.Perm (Fin n) := σ₁.trans σ₂.symm
+  have hmono : StrictMono f := by
+    intro x y hxy
+    have hne' : f x ≠ f y := fun heq => (ne_of_lt hxy) (f.injective heq)
+    have hle := h (σ₁ x) (σ₁ y) (by simpa using hxy)
+    exact lt_of_le_of_ne hle hne'
+  have hge : ∀ k : ℕ, (hk : k < n) → k ≤ (f ⟨k, hk⟩ : ℕ) := by
+    intro k
+    induction k with
+    | zero => intro _; omega
+    | succ k ih =>
+      intro hk
+      have hlt : f ⟨k, by omega⟩ < f ⟨k + 1, hk⟩ := hmono (by simp [Fin.lt_def])
+      have hprev := ih (by omega)
+      exact Nat.succ_le_of_lt (lt_of_le_of_lt hprev hlt)
+  have hsum_eq : ∑ x : Fin n, (x : ℕ) = ∑ x : Fin n, (f x : ℕ) :=
+    (Equiv.sum_comp f (fun x : Fin n => (x : ℕ))).symm
+  have hid : ∀ x : Fin n, f x = x := by
+    have hval := (Finset.sum_eq_sum_iff_of_le (s := Finset.univ)
+      (f := fun x : Fin n => (x : ℕ))
+      (g := fun x : Fin n => (f x : ℕ))
+      (fun x _ => hge x.1 x.2)).mp hsum_eq
+    intro x
+    exact Fin.ext (hval x (Finset.mem_univ x)).symm
+  apply hne
+  apply Equiv.ext
+  intro x
+  have := congr_arg σ₂ (hid x)
+  simpa [f] using this
+
+private lemma disjoint_interiors_of_halfspace {d : ℕ}
+    (S₁ S₂ : Set (EuclideanSpace ℝ (Fin d)))
+    (p u : EuclideanSpace ℝ (Fin d)) (hu : u ≠ 0) (c : ℝ)
+    (h1 : S₁ ⊆ {x | c ≤ inner ℝ (x - p) u})
+    (h2 : S₂ ⊆ {x | inner ℝ (x - p) u ≤ c}) :
+    Disjoint (interior S₁) (interior S₂) := by
+  rw [Set.disjoint_left]
+  intro x hx1 hx2
+  have hopen : IsOpen (interior S₁ ∩ interior S₂) := isOpen_interior.inter isOpen_interior
+  obtain ⟨ε, hεpos, hball⟩ := Metric.isOpen_iff.mp hopen x ⟨hx1, hx2⟩
+  have hunorm : 0 < ‖u‖ := norm_pos_iff.mpr hu
+  let δ : ℝ := ε / (2 * ‖u‖)
+  have hδpos : 0 < δ := by positivity
+  let y : EuclideanSpace ℝ (Fin d) := x + δ • u
+  have hy_ball : y ∈ Metric.ball x ε := by
+    rw [Metric.mem_ball, dist_eq_norm]
+    have hsub : y - x = δ • u := by dsimp [y]; abel
+    rw [hsub, norm_smul, Real.norm_of_nonneg hδpos.le]
+    dsimp [δ]
+    have : ε / (2 * ‖u‖) * ‖u‖ = ε / 2 := by field_simp [hunorm.ne']
+    linarith
+  have hy_mem := hball hy_ball
+  have hx_ge : c ≤ inner ℝ (x - p) u := h1 (interior_subset hx1)
+  have hy_le : inner ℝ (y - p) u ≤ c := h2 (interior_subset hy_mem.2)
+  have hinc : inner ℝ (y - p) u = inner ℝ (x - p) u + δ * ‖u‖ ^ 2 := by
+    have hsub : y - p = (x - p) + δ • u := by dsimp [y]; abel
+    rw [hsub, inner_add_left, inner_smul_left, RCLike.conj_to_real, real_inner_self_eq_norm_sq]
+  have hpos_du : 0 < δ * ‖u‖ ^ 2 := by positivity
   linarith
 
-private lemma disjoint_interior_barycentric {d : ℕ}
-    (v : Fin (d + 1) → EuclideanSpace ℝ (Fin d)) (hv : AffineIndependent ℝ v)
-    {σ₁ σ₂ : Equiv.Perm (Fin (d + 1))} (hσ : σ₁ ≠ σ₂) :
-    Disjoint (interior (convexHull ℝ (Set.range (baryVertex v σ₁))))
-      (interior (convexHull ℝ (Set.range (baryVertex v σ₂)))) := by
-  rw [Set.disjoint_left]
-  intro z hz₁ hz₂
-  let f : Fin (d + 1) → ℝ := fun i => (simplexBasis v hv).coord i z
-  have hs₁ : StrictAnti (f ∘ σ₁) := strictAnti_coord_on_interior_barycentric v hv σ₁ hz₁
-  have hs₂ : StrictAnti (f ∘ σ₂) := strictAnti_coord_on_interior_barycentric v hv σ₂ hz₂
-  have hfeq : f ∘ σ₁ = f ∘ σ₂ := Tuple.unique_antitone hs₁.antitone hs₂.antitone
-  apply hσ
-  apply Equiv.ext
-  intro k
-  have hk : (f ∘ σ₁) k = (f ∘ σ₁) (σ₁.symm (σ₂ k)) := by
-    have hfk := congr_fun hfeq k
-    simpa [Function.comp_apply] using hfk
-  have hinj := hs₁.injective hk
-  have happly := congr_arg σ₁ hinj
-  simpa using happly
-
--- ============================================================================
--- Section 2: Schläfli's d! Harmonic Dissection for Right-Corner d-Simplices
--- ============================================================================
-
-private noncomputable def legInvSq {d : ℕ}
-    (u : Fin d → EuclideanSpace ℝ (Fin d)) (m : Fin d) : ℝ :=
-  (‖u m‖ ^ 2)⁻¹
-
-private noncomputable def tailInvSq {d : ℕ}
-    (u : Fin d → EuclideanSpace ℝ (Fin d)) (τ : Equiv.Perm (Fin d)) (m : Fin d) : ℝ :=
-  ∑ l : Fin d, if m.1 ≤ l.1 then legInvSq u (τ l) else 0
-
-private noncomputable def cornerLeg {d : ℕ}
-    (u : Fin d → EuclideanSpace ℝ (Fin d)) (τ : Equiv.Perm (Fin d))
-    (m : Fin d) : EuclideanSpace ℝ (Fin d) :=
-  (tailInvSq u τ m)⁻¹ • ∑ l : Fin d, if m.1 ≤ l.1 then legInvSq u (τ l) • u (τ l) else 0
-
-private noncomputable def cornerVertex {d : ℕ}
-    (v₀ : EuclideanSpace ℝ (Fin d)) (u : Fin d → EuclideanSpace ℝ (Fin d))
-    (τ : Equiv.Perm (Fin d)) : Fin (d + 1) → EuclideanSpace ℝ (Fin d) :=
-  Fin.cases v₀ (fun m => v₀ + cornerLeg u τ m)
-
-private lemma legInvSq_pos {d : ℕ}
-    {u : Fin d → EuclideanSpace ℝ (Fin d)} (hu_ne : ∀ m : Fin d, u m ≠ 0) (m : Fin d) :
-    0 < legInvSq u m :=
-  inv_pos.mpr (sq_pos_of_pos (norm_pos_iff.mpr (hu_ne m)))
-
-private lemma legInvSq_mul_norm_sq {d : ℕ}
-    {u : Fin d → EuclideanSpace ℝ (Fin d)} (hu_ne : ∀ m : Fin d, u m ≠ 0) (m : Fin d) :
-    legInvSq u m * ‖u m‖ ^ 2 = 1 :=
-  inv_mul_cancel₀ (sq_pos_of_pos (norm_pos_iff.mpr (hu_ne m))).ne'
-
-private lemma tailInvSq_pos {d : ℕ}
-    {u : Fin d → EuclideanSpace ℝ (Fin d)} (hu_ne : ∀ m : Fin d, u m ≠ 0)
-    (τ : Equiv.Perm (Fin d)) (m : Fin d) :
-    0 < tailInvSq u τ m := by
-  have hpos : 0 < legInvSq u (τ m) := legInvSq_pos hu_ne (τ m)
-  have hle : (if m.1 ≤ m.1 then legInvSq u (τ m) else 0) ≤ tailInvSq u τ m := by
-    refine Finset.single_le_sum
-      (f := fun l : Fin d => if m.1 ≤ l.1 then legInvSq u (τ l) else 0)
-      (fun l _ => ?_) (Finset.mem_univ m)
-    split_ifs
-    · exact (legInvSq_pos hu_ne (τ l)).le
-    · exact le_refl 0
-  simp only [le_refl, ↓reduceIte] at hle
-  exact lt_of_lt_of_le hpos hle
-
-private lemma inner_cornerLeg {d : ℕ}
-    {u : Fin d → EuclideanSpace ℝ (Fin d)}
-    (hu_ne : ∀ m : Fin d, u m ≠ 0)
-    (hu_orth : ∀ m n : Fin d, m ≠ n → inner ℝ (u m) (u n) = 0)
-    (τ : Equiv.Perm (Fin d)) (m r : Fin d) :
-    inner ℝ (cornerLeg u τ m) (u (τ r)) =
-      if m.1 ≤ r.1 then (tailInvSq u τ m)⁻¹ else 0 := by
-  rw [cornerLeg, real_inner_smul_left, sum_inner]
-  have hterm : ∀ l : Fin d,
-      inner ℝ (if m.1 ≤ l.1 then legInvSq u (τ l) • u (τ l) else 0) (u (τ r)) =
-        if l = r then (if m.1 ≤ r.1 then (1 : ℝ) else 0) else 0 := by
-    intro l
-    by_cases hlr : l = r
-    · subst hlr
-      by_cases hml : m.1 ≤ l.1
-      · simp only [hml, ↓reduceIte, real_inner_smul_left, real_inner_self_eq_norm_sq]
-        exact legInvSq_mul_norm_sq hu_ne (τ l)
-      · simp [hml]
-    · have hτ : τ l ≠ τ r := fun h => hlr (τ.injective h)
-      by_cases hml : m.1 ≤ l.1
-      · simp [hlr, hml, real_inner_smul_left, hu_orth _ _ hτ]
-      · simp [hlr, hml]
-  simp_rw [hterm, Finset.sum_ite_eq', Finset.mem_univ, if_true]
-  split_ifs <;> ring
-
-private lemma inner_cornerLeg_right_of_const {d : ℕ}
-    {u : Fin d → EuclideanSpace ℝ (Fin d)}
-    (hu_ne : ∀ m : Fin d, u m ≠ 0)
-    (τ : Equiv.Perm (Fin d)) (m : Fin d)
-    {z : EuclideanSpace ℝ (Fin d)} {C : ℝ}
-    (hconst : ∀ r : Fin d, m.1 ≤ r.1 → inner ℝ z (u (τ r)) = C) :
-    inner ℝ z (cornerLeg u τ m) = C := by
-  rw [cornerLeg, real_inner_smul_right, inner_sum]
-  have hterm : ∀ l : Fin d,
-      inner ℝ z (if m.1 ≤ l.1 then legInvSq u (τ l) • u (τ l) else 0) =
-        (if m.1 ≤ l.1 then legInvSq u (τ l) else 0) * C := by
-    intro l
-    by_cases hml : m.1 ≤ l.1
-    · simp only [hml, ↓reduceIte, real_inner_smul_right, hconst l hml]
-    · simp [hml]
-  simp_rw [hterm, ← Finset.sum_mul]
-  change (tailInvSq u τ m)⁻¹ * (tailInvSq u τ m * C) = C
-  rw [← mul_assoc, inv_mul_cancel₀ (tailInvSq_pos hu_ne τ m).ne', one_mul]
-
-private lemma inner_cornerDiff_eq_zero_of_lt {d : ℕ}
-    (v₀ : EuclideanSpace ℝ (Fin d))
-    {u : Fin d → EuclideanSpace ℝ (Fin d)}
-    (hu_ne : ∀ m : Fin d, u m ≠ 0)
-    (hu_orth : ∀ m n : Fin d, m ≠ n → inner ℝ (u m) (u n) = 0)
-    (τ : Equiv.Perm (Fin d)) {i j : Fin d} (hij : i.1 < j.1) :
-    inner ℝ (cornerVertex v₀ u τ i.succ - cornerVertex v₀ u τ i.castSucc)
-      (cornerVertex v₀ u τ j.succ - cornerVertex v₀ u τ j.castSucc) = 0 := by
-  let j' : Fin d := ⟨j.1 - 1, by omega⟩
-  have hj_cs : j.castSucc = j'.succ :=
-    Fin.ext (by simp only [j', Fin.val_castSucc, Fin.val_succ]; omega)
-  have hj_diff : cornerVertex v₀ u τ j.succ - cornerVertex v₀ u τ j.castSucc =
-      cornerLeg u τ j - cornerLeg u τ j' := by
-    rw [hj_cs]
-    change (v₀ + cornerLeg u τ j) - (v₀ + cornerLeg u τ j') = _
-    abel
-  let z : EuclideanSpace ℝ (Fin d) :=
-    cornerVertex v₀ u τ i.succ - cornerVertex v₀ u τ i.castSucc
-  have hexC : ∃ C : ℝ, ∀ r : Fin d, j'.1 ≤ r.1 → inner ℝ z (u (τ r)) = C := by
-    by_cases hi : i.1 = 0
-    · refine ⟨(tailInvSq u τ i)⁻¹, fun r _hr => ?_⟩
-      have hcs : i.castSucc = 0 := Fin.ext (by simpa [Fin.val_castSucc] using hi)
-      have hz : z = cornerLeg u τ i := by
-        dsimp only [z]
-        rw [hcs]
-        change (v₀ + cornerLeg u τ i) - v₀ = _
-        abel
-      have hir : i.1 ≤ r.1 := by omega
-      rw [hz, inner_cornerLeg hu_ne hu_orth τ i r, if_pos hir]
-    · let i' : Fin d := ⟨i.1 - 1, by omega⟩
-      refine ⟨(tailInvSq u τ i)⁻¹ - (tailInvSq u τ i')⁻¹, fun r hr => ?_⟩
-      have hcs : i.castSucc = i'.succ :=
-        Fin.ext (by simp only [i', Fin.val_castSucc, Fin.val_succ]; omega)
-      have hz : z = cornerLeg u τ i - cornerLeg u τ i' := by
-        dsimp only [z]
-        rw [hcs]
-        change (v₀ + cornerLeg u τ i) - (v₀ + cornerLeg u τ i') = _
-        abel
-      have hir : i.1 ≤ r.1 := by dsimp only [j'] at hr; omega
-      have hi'r : i'.1 ≤ r.1 := by dsimp only [i', j'] at hr ⊢; omega
-      rw [hz, inner_sub_left, inner_cornerLeg hu_ne hu_orth τ i r,
-        inner_cornerLeg hu_ne hu_orth τ i' r, if_pos hir, if_pos hi'r]
-  rcases hexC with ⟨C, hC⟩
-  change inner ℝ z (cornerVertex v₀ u τ j.succ - cornerVertex v₀ u τ j.castSucc) = 0
-  rw [hj_diff, inner_sub_right,
-    inner_cornerLeg_right_of_const hu_ne τ j (fun r hr => hC r (by dsimp only [j']; omega)),
-    inner_cornerLeg_right_of_const hu_ne τ j' hC, sub_self]
-
-private lemma isOrthoscheme_cornerPiece {d : ℕ}
-    (v₀ : EuclideanSpace ℝ (Fin d))
-    {u : Fin d → EuclideanSpace ℝ (Fin d)}
-    (hu_ne : ∀ m : Fin d, u m ≠ 0)
-    (hu_orth : ∀ m n : Fin d, m ≠ n → inner ℝ (u m) (u n) = 0)
-    (τ : Equiv.Perm (Fin d)) :
-    IsOrthoscheme (convexHull ℝ (Set.range (cornerVertex v₀ u τ))) := by
-  refine ⟨cornerVertex v₀ u τ, ?_, ?_, rfl⟩
-  · intro i
-    by_cases hi : i.1 = 0
-    · have hcs : i.castSucc = 0 := Fin.ext (by simpa [Fin.val_castSucc] using hi)
-      rw [hcs]
-      have hsub : cornerVertex v₀ u τ i.succ - cornerVertex v₀ u τ 0 = cornerLeg u τ i := by
-        change (v₀ + cornerLeg u τ i) - v₀ = cornerLeg u τ i
-        abel
-      rw [hsub]
-      intro h0
-      have hin := inner_cornerLeg hu_ne hu_orth τ i i
-      rw [h0, inner_zero_left, if_pos (le_refl _)] at hin
-      exact (inv_pos.mpr (tailInvSq_pos hu_ne τ i)).ne' hin.symm
-    · let i' : Fin d := ⟨i.1 - 1, by omega⟩
-      have hcs : i.castSucc = i'.succ :=
-        Fin.ext (by simp only [i', Fin.val_castSucc, Fin.val_succ]; omega)
-      rw [hcs]
-      have hsub : cornerVertex v₀ u τ i.succ - cornerVertex v₀ u τ i'.succ =
-          cornerLeg u τ i - cornerLeg u τ i' := by
-        change (v₀ + cornerLeg u τ i) - (v₀ + cornerLeg u τ i') = _
-        abel
-      rw [hsub]
-      intro h0
-      have hin : inner ℝ (cornerLeg u τ i - cornerLeg u τ i') (u (τ i')) = 0 := by
-        rw [h0, inner_zero_left]
-      have hnle : ¬ i.1 ≤ i'.1 := by simp only [i']; omega
-      rw [inner_sub_left, inner_cornerLeg hu_ne hu_orth τ i i',
-        inner_cornerLeg hu_ne hu_orth τ i' i', if_neg hnle, if_pos (le_refl _),
-        zero_sub, neg_eq_zero] at hin
-      exact (inv_pos.mpr (tailInvSq_pos hu_ne τ i')).ne' hin
-  · intro i j hij
-    have hij_val : i.1 ≠ j.1 := fun h => hij (Fin.ext h)
-    rcases lt_or_gt_of_ne hij_val with hlt | hgt
-    · exact inner_cornerDiff_eq_zero_of_lt v₀ hu_ne hu_orth τ hlt
-    · rw [real_inner_comm]
-      exact inner_cornerDiff_eq_zero_of_lt v₀ hu_ne hu_orth τ hgt
-
-private lemma eq_zero_of_forall_inner_eq_zero {d : ℕ}
-    {u : Fin d → EuclideanSpace ℝ (Fin d)}
-    (hu_ne : ∀ m : Fin d, u m ≠ 0)
-    (hu_orth : ∀ m n : Fin d, m ≠ n → inner ℝ (u m) (u n) = 0)
-    {w : EuclideanSpace ℝ (Fin d)}
-    (hw : ∀ m : Fin d, inner ℝ w (u m) = 0) :
-    w = 0 := by
-  by_contra hw_ne
-  let u' : Fin (d + 1) → EuclideanSpace ℝ (Fin d) := Fin.cases w u
-  have hu'_ne : ∀ i : Fin (d + 1), u' i ≠ 0 := Fin.cases hw_ne hu_ne
-  have hu'_orth : ∀ i j : Fin (d + 1), i ≠ j → inner ℝ (u' i) (u' j) = 0 := by
-    intro i j hij
-    by_cases hi : i = 0
-    · subst hi
-      obtain ⟨n, rfl⟩ := Fin.eq_succ_of_ne_zero hij.symm
-      exact hw n
-    · obtain ⟨m, rfl⟩ := Fin.eq_succ_of_ne_zero hi
-      by_cases hj : j = 0
-      · subst hj
-        change inner ℝ (u m) w = 0
-        rw [real_inner_comm]
-        exact hw m
-      · obtain ⟨n, rfl⟩ := Fin.eq_succ_of_ne_zero hj
-        have hmn : m ≠ n := fun h => hij (congr_arg Fin.succ h)
-        exact hu_orth m n hmn
-  have hli : LinearIndependent ℝ u' :=
-    linearIndependent_of_ne_zero_of_inner_eq_zero hu'_ne hu'_orth
-  have hcard := hli.fintype_card_le_finrank
-  rw [Fintype.card_fin, finrank_euclideanSpace_fin] at hcard
-  omega
-
-private lemma eq_add_sum_legInvSq_inner {d : ℕ}
-    (v₀ : EuclideanSpace ℝ (Fin d))
-    {u : Fin d → EuclideanSpace ℝ (Fin d)}
-    (hu_ne : ∀ m : Fin d, u m ≠ 0)
-    (hu_orth : ∀ m n : Fin d, m ≠ n → inner ℝ (u m) (u n) = 0)
-    (x : EuclideanSpace ℝ (Fin d)) :
-    x = v₀ + ∑ l : Fin d, (legInvSq u l * inner ℝ (x - v₀) (u l)) • u l := by
-  let s : EuclideanSpace ℝ (Fin d) :=
-    ∑ l : Fin d, (legInvSq u l * inner ℝ (x - v₀) (u l)) • u l
-  suffices hw : (x - v₀) - s = 0 by
-    have heq : x - v₀ = s := sub_eq_zero.mp hw
+private lemma convex_halfspace_ge {d : ℕ} (p u : EuclideanSpace ℝ (Fin d)) (c : ℝ) :
+    Convex ℝ {x : EuclideanSpace ℝ (Fin d) | c ≤ inner ℝ (x - p) u} := by
+  intro x hx y hy α β hα hβ hαβ
+  dsimp at hx hy ⊢
+  have hlin : α • x + β • y - p = α • (x - p) + β • (y - p) := by
     calc
-      x = v₀ + (x - v₀) := by abel
-      _ = v₀ + s := by rw [heq]
-  refine eq_zero_of_forall_inner_eq_zero hu_ne hu_orth fun m => ?_
-  rw [inner_sub_left]
-  dsimp only [s]
-  rw [sum_inner]
+      α • x + β • y - p = α • x + β • y - (α + β) • p := by rw [hαβ, one_smul]
+      _ = α • (x - p) + β • (y - p) := by rw [add_smul, smul_sub, smul_sub]; abel
+  rw [hlin, inner_add_left, inner_smul_left, inner_smul_left, RCLike.conj_to_real,
+    RCLike.conj_to_real]
+  have h1 := mul_le_mul_of_nonneg_left hx hα
+  have h2 := mul_le_mul_of_nonneg_left hy hβ
+  have h3 : α * c + β * c = c := by rw [← add_mul, hαβ, one_mul]
+  linarith
+
+private lemma convex_halfspace_le {d : ℕ} (p u : EuclideanSpace ℝ (Fin d)) (c : ℝ) :
+    Convex ℝ {x : EuclideanSpace ℝ (Fin d) | inner ℝ (x - p) u ≤ c} := by
+  intro x hx y hy α β hα hβ hαβ
+  dsimp at hx hy ⊢
+  have hlin : α • x + β • y - p = α • (x - p) + β • (y - p) := by
+    calc
+      α • x + β • y - p = α • x + β • y - (α + β) • p := by rw [hαβ, one_smul]
+      _ = α • (x - p) + β • (y - p) := by rw [add_smul, smul_sub, smul_sub]; abel
+  rw [hlin, inner_add_left, inner_smul_left, inner_smul_left, RCLike.conj_to_real,
+    RCLike.conj_to_real]
+  have h1 := mul_le_mul_of_nonneg_left hx hα
+  have h2 := mul_le_mul_of_nonneg_left hy hβ
+  have h3 : α * c + β * c = c := by rw [← add_mul, hαβ, one_mul]
+  linarith
+
+private lemma regular_dissection {d : ℕ}
+    (v : Fin (d + 1) → EuclideanSpace ℝ (Fin d))
+    (r : ℝ) (hr : 0 < r) (hdist : ∀ i j : Fin (d + 1), i ≠ j → ‖v i - v j‖ = r) :
+    ∃ (k : ℕ) (T : Fin k → Set (EuclideanSpace ℝ (Fin d))),
+      (∀ i, IsOrthoscheme (T i)) ∧ (⋃ i, T i) = convexHull ℝ (Set.range v) ∧
+      ∀ i j, i ≠ j → Disjoint (interior (T i)) (interior (T j)) := by
+  let k := Fintype.card (Equiv.Perm (Fin (d + 1)))
+  let e : Fin k ≃ Equiv.Perm (Fin (d + 1)) := (Fintype.equivFin (Equiv.Perm (Fin (d + 1)))).symm
+  refine ⟨k, fun i => convexHull ℝ (Set.range (baryVert v (e i))), ?_, ?_, ?_⟩
+  · intro i
+    exact baryVert_isOrthoscheme v r hr hdist (e i)
+  · apply Set.Subset.antisymm
+    · refine Set.iUnion_subset fun i => ?_
+      refine convexHull_min ?_ (convex_convexHull ℝ (Set.range v))
+      rintro _ ⟨j, rfl⟩
+      exact baryVert_mem_convexHull v (e i) j
+    · intro x hx
+      rw [convexHull_range_eq_exists_affineCombination] at hx
+      rcases hx with ⟨s, w, hw0, hwsum, rfl⟩
+      let c : Fin (d + 1) → ℝ := fun i => if i ∈ s then w i else 0
+      have hc0 : ∀ i, 0 ≤ c i := fun i => by
+        dsimp [c]; split_ifs with h
+        · exact hw0 i h
+        · exact le_rfl
+      have hcsum : ∑ i, c i = 1 := by
+        dsimp [c]
+        rw [← Finset.sum_filter, Finset.filter_mem_eq_inter, Finset.univ_inter]
+        exact hwsum
+      have hx_eq : s.affineCombination ℝ v w = ∑ i, c i • v i := by
+        rw [Finset.affineCombination_eq_linear_combination s v w hwsum]
+        dsimp [c]
+        rw [← Finset.sum_subset (Finset.subset_univ s)]
+        · apply Finset.sum_congr rfl
+          intro i hi; simp [hi]
+        · intro i _ hi; simp [hi]
+      let τ := Tuple.sort (fun i => -c i)
+      have hτ : Antitone (fun i => c (τ i)) := fun a b hab => by
+        have h := Tuple.monotone_sort (fun m => -c m) hab
+        dsimp [τ] at h ⊢
+        linarith
+      refine Set.mem_iUnion.mpr ⟨e.symm τ, ?_⟩
+      rw [Equiv.apply_symm_apply, hx_eq]
+      exact mem_barySimplex_of_antitone v τ c hc0 hcsum hτ
+  · intro i j hij
+    have hne_perm : e i ≠ e j := fun h => hij (e.injective h)
+    obtain ⟨a, b, hab1, hab2⟩ := exists_perm_disagreement (e i) (e j) hne_perm
+    have hne_ab : a ≠ b := fun h => by subst h; exact lt_irrefl _ hab1
+    have hu : v a - v b ≠ 0 := by
+      intro h0
+      have := hdist a b hne_ab
+      rw [h0, norm_zero] at this
+      linarith
+    refine disjoint_interiors_of_halfspace _ _ (v b) (v a - v b) hu (r ^ 2 / 2) ?_ ?_
+    · refine convexHull_min ?_ (convex_halfspace_ge (v b) (v a - v b) (r ^ 2 / 2))
+      rintro _ ⟨m, rfl⟩
+      exact baryVert_inner_ge v r hdist (e i) a b hab1 m
+    · refine convexHull_min ?_ (convex_halfspace_le (v b) (v a - v b) (r ^ 2 / 2))
+      rintro _ ⟨m, rfl⟩
+      have hba := baryVert_inner_ge v r hdist (e j) b a hab2 m
+      have hrel : inner ℝ (baryVert v (e j) m - v b) (v a - v b) +
+          inner ℝ (baryVert v (e j) m - v a) (v b - v a) = r ^ 2 := by
+        have h1 : baryVert v (e j) m - v a = (baryVert v (e j) m - v b) - (v a - v b) := by abel
+        have h2 : v b - v a = -(v a - v b) := by abel
+        have h3 : inner ℝ (baryVert v (e j) m - v a) (v b - v a) =
+            -(inner ℝ (baryVert v (e j) m - v b) (v a - v b) -
+              inner ℝ (v a - v b) (v a - v b)) := by
+          rw [h1, h2, inner_neg_right, inner_sub_left]
+        rw [h3, real_inner_self_eq_norm_sq, hdist a b hne_ab]
+        ring
+      change inner ℝ (baryVert v (e j) m - v b) (v a - v b) ≤ r ^ 2 / 2
+      linarith
+
+/-! ### Part 2: Right-corner `d`-simplices (Schläfli's `d!` altitude-foot subdivision) -/
+
+private noncomputable def legWeight {d : ℕ} (v : Fin (d + 1) → EuclideanSpace ℝ (Fin d))
+    (i₀ : Fin (d + 1)) (m : Fin d) : ℝ :=
+  (‖v (i₀.succAbove m) - v i₀‖ ^ 2)⁻¹
+
+private noncomputable def sufWeight {d : ℕ} (v : Fin (d + 1) → EuclideanSpace ℝ (Fin d))
+    (i₀ : Fin (d + 1)) (σ : Equiv.Perm (Fin d)) (k : Fin d) : ℝ :=
+  ∑ m ∈ Finset.univ.filter (fun m : Fin d => k ≤ σ.symm m), legWeight v i₀ m
+
+private noncomputable def altFoot {d : ℕ} (v : Fin (d + 1) → EuclideanSpace ℝ (Fin d))
+    (i₀ : Fin (d + 1)) (σ : Equiv.Perm (Fin d)) (k : Fin d) : EuclideanSpace ℝ (Fin d) :=
+  (sufWeight v i₀ σ k)⁻¹ •
+    ∑ m ∈ Finset.univ.filter (fun m : Fin d => k ≤ σ.symm m),
+      legWeight v i₀ m • (v (i₀.succAbove m) - v i₀)
+
+private noncomputable def rcVert {d : ℕ} (v : Fin (d + 1) → EuclideanSpace ℝ (Fin d))
+    (i₀ : Fin (d + 1)) (σ : Equiv.Perm (Fin d)) (j : Fin (d + 1)) : EuclideanSpace ℝ (Fin d) :=
+  Fin.cases (v i₀) (fun k => v i₀ + altFoot v i₀ σ k) j
+
+private lemma legWeight_pos {d : ℕ} (v : Fin (d + 1) → EuclideanSpace ℝ (Fin d))
+    (hv : AffineIndependent ℝ v) (i₀ : Fin (d + 1)) (m : Fin d) :
+    0 < legWeight v i₀ m := by
+  unfold legWeight
+  have hne : v (i₀.succAbove m) - v i₀ ≠ 0 :=
+    sub_ne_zero.mpr (fun h => i₀.succAbove_ne m (hv.injective h))
+  have hn : 0 < ‖v (i₀.succAbove m) - v i₀‖ := norm_pos_iff.mpr hne
+  positivity
+
+private lemma sufWeight_pos {d : ℕ} (v : Fin (d + 1) → EuclideanSpace ℝ (Fin d))
+    (hv : AffineIndependent ℝ v) (i₀ : Fin (d + 1)) (σ : Equiv.Perm (Fin d)) (k : Fin d) :
+    0 < sufWeight v i₀ σ k := by
+  unfold sufWeight
+  refine Finset.sum_pos (fun m _ => legWeight_pos v hv i₀ m) ?_
+  refine ⟨σ k, ?_⟩
+  simp
+
+private lemma altFoot_inner_leg {d : ℕ} (v : Fin (d + 1) → EuclideanSpace ℝ (Fin d))
+    (hv : AffineIndependent ℝ v) (i₀ : Fin (d + 1))
+    (horth : ∀ j k : Fin (d + 1), j ≠ i₀ → k ≠ i₀ → j ≠ k →
+      inner ℝ (v j - v i₀) (v k - v i₀) = 0)
+    (σ : Equiv.Perm (Fin d)) (k m : Fin d) :
+    inner ℝ (altFoot v i₀ σ k) (v (i₀.succAbove m) - v i₀) =
+      if k ≤ σ.symm m then (sufWeight v i₀ σ k)⁻¹ else 0 := by
+  unfold altFoot
+  rw [inner_smul_left, RCLike.conj_to_real, sum_inner]
   have hterm : ∀ l : Fin d,
-      inner ℝ ((legInvSq u l * inner ℝ (x - v₀) (u l)) • u l) (u m) =
-        if l = m then inner ℝ (x - v₀) (u m) else 0 := by
+      inner ℝ (legWeight v i₀ l • (v (i₀.succAbove l) - v i₀)) (v (i₀.succAbove m) - v i₀) =
+        if l = m then (1 : ℝ) else 0 := by
     intro l
+    rw [inner_smul_left, RCLike.conj_to_real]
     by_cases hlm : l = m
     · subst hlm
-      rw [real_inner_smul_left, real_inner_self_eq_norm_sq, if_pos rfl]
-      calc
-        (legInvSq u l * inner ℝ (x - v₀) (u l)) * ‖u l‖ ^ 2
-            = inner ℝ (x - v₀) (u l) * (legInvSq u l * ‖u l‖ ^ 2) := by ring
-        _ = inner ℝ (x - v₀) (u l) := by rw [legInvSq_mul_norm_sq hu_ne l, mul_one]
-    · rw [real_inner_smul_left, hu_orth l m hlm, mul_zero, if_neg hlm]
-  simp_rw [hterm, Finset.sum_ite_eq', Finset.mem_univ, if_true, sub_self]
+      simp only [↓reduceIte, real_inner_self_eq_norm_sq, legWeight]
+      have hne : v (i₀.succAbove l) - v i₀ ≠ 0 :=
+        sub_ne_zero.mpr (fun h => i₀.succAbove_ne l (hv.injective h))
+      have hpos : ‖v (i₀.succAbove l) - v i₀‖ ^ 2 ≠ 0 := (sq_pos_of_pos (norm_pos_iff.mpr hne)).ne'
+      exact inv_mul_cancel₀ hpos
+    · simp only [hlm, ↓reduceIte]
+      have h0 := horth (i₀.succAbove l) (i₀.succAbove m) (i₀.succAbove_ne l) (i₀.succAbove_ne m)
+        (fun h => hlm (i₀.succAbove_right_injective h))
+      rw [h0, mul_zero]
+  rw [Finset.sum_congr rfl (fun l _ => hterm l)]
+  simp only [Finset.sum_ite_eq', Finset.mem_filter, Finset.mem_univ, true_and]
+  split_ifs <;> ring
 
-private lemma sum_prefix_diff_fin {d : ℕ} (g : Fin d → ℝ) (l : Fin d) :
-    (∑ m : Fin d,
-      if m.1 ≤ l.1 then
-        (if hm : 0 < m.1 then g m - g ⟨m.1 - 1, by omega⟩ else g m)
-      else 0) = g l := by
-  let δ : Fin d → ℝ := fun m =>
-    if hm : 0 < m.1 then g m - g ⟨m.1 - 1, by omega⟩ else g m
-  suffices h : ∀ (k : ℕ) (hk : k < d),
-      (∑ m : Fin d, if m.1 ≤ k then δ m else 0) = g ⟨k, hk⟩ from h l.1 l.2
-  intro k
-  induction k with
-  | zero =>
-    intro hk
-    let z : Fin d := ⟨0, hk⟩
-    have hterm : ∀ m : Fin d,
-        (if m.1 ≤ 0 then δ m else 0) = if m = z then δ m else 0 := by
-      intro m
-      by_cases hm : m = z
-      · subst hm
-        simp [z]
-      · have _hne : m.1 ≠ 0 := fun h0 => hm (Fin.ext h0)
-        have hnle : ¬ m.1 ≤ 0 := by omega
-        rw [if_neg hnle, if_neg hm]
-    simp_rw [hterm, Finset.sum_ite_eq', Finset.mem_univ, if_true]
-    simp [δ, z]
-  | succ k ih =>
-    intro hk
-    let idx : Fin d := ⟨k + 1, hk⟩
-    have hsplit : ∀ m : Fin d,
-        (if m.1 ≤ k + 1 then δ m else 0) =
-          (if m.1 ≤ k then δ m else 0) + (if m = idx then δ m else 0) := by
-      intro m
-      by_cases hm : m = idx
-      · subst hm
-        have hnle : ¬ idx.1 ≤ k := by simp [idx]
-        simp [idx, hnle]
-      · have _hne : m.1 ≠ k + 1 := fun h => hm (Fin.ext h)
-        have hiff : (m.1 ≤ k + 1) ↔ (m.1 ≤ k) := by omega
-        simp [hm, hiff]
-    simp_rw [hsplit, Finset.sum_add_distrib, ih (by omega),
-      Finset.sum_ite_eq', Finset.mem_univ, if_true]
-    have hδ : δ idx = g idx - g ⟨k, by omega⟩ := by
-      dsimp only [δ, idx]
-      rw [dif_pos (Nat.succ_pos k)]
-      congr 2
-    rw [hδ]
-    ring
+private lemma altFoot_inner_le {d : ℕ} (v : Fin (d + 1) → EuclideanSpace ℝ (Fin d))
+    (hv : AffineIndependent ℝ v) (i₀ : Fin (d + 1))
+    (horth : ∀ j k : Fin (d + 1), j ≠ i₀ → k ≠ i₀ → j ≠ k →
+      inner ℝ (v j - v i₀) (v k - v i₀) = 0)
+    (σ : Equiv.Perm (Fin d)) (p q : Fin d) (hpq : p ≤ q) :
+    inner ℝ (altFoot v i₀ σ p) (altFoot v i₀ σ q) = (sufWeight v i₀ σ p)⁻¹ := by
+  conv_rhs => rw [← one_mul ((sufWeight v i₀ σ p)⁻¹)]
+  nth_rw 2 [altFoot]
+  rw [inner_smul_right, inner_sum]
+  have hterm : ∀ m ∈ Finset.univ.filter (fun m : Fin d => q ≤ σ.symm m),
+      inner ℝ (altFoot v i₀ σ p) (legWeight v i₀ m • (v (i₀.succAbove m) - v i₀)) =
+        legWeight v i₀ m * (sufWeight v i₀ σ p)⁻¹ := by
+    intro m hm
+    have hqm : q ≤ σ.symm m := (Finset.mem_filter.mp hm).2
+    have hpm : p ≤ σ.symm m := hpq.trans hqm
+    rw [inner_smul_right, altFoot_inner_leg v hv i₀ horth σ p m, if_pos hpm]
+  rw [Finset.sum_congr rfl hterm, ← Finset.sum_mul]
+  change (sufWeight v i₀ σ q)⁻¹ * (sufWeight v i₀ σ q * (sufWeight v i₀ σ p)⁻¹) = _
+  rw [← mul_assoc, inv_mul_cancel₀ (sufWeight_pos v hv i₀ σ q).ne']
 
-private lemma inner_nonneg_on_rightCorner {d : ℕ}
-    {v' : Fin (d + 1) → EuclideanSpace ℝ (Fin d)}
-    (hu_orth : ∀ m n : Fin d, m ≠ n → inner ℝ (v' m.succ - v' 0) (v' n.succ - v' 0) = 0)
-    {x : EuclideanSpace ℝ (Fin d)} (hx : x ∈ convexHull ℝ (Set.range v'))
-    (l : Fin d) :
-    0 ≤ inner ℝ (x - v' 0) (v' l.succ - v' 0) := by
-  let u : Fin d → EuclideanSpace ℝ (Fin d) := fun m => v' m.succ - v' 0
-  have hconv : Convex ℝ {z : EuclideanSpace ℝ (Fin d) | 0 ≤ inner ℝ (z - v' 0) (u l)} := by
-    intro p hp q hq a b ha hb hab
-    change 0 ≤ inner ℝ (p - v' 0) (u l) at hp
-    change 0 ≤ inner ℝ (q - v' 0) (u l) at hq
-    change 0 ≤ inner ℝ (a • p + b • q - v' 0) (u l)
-    have hcomb : a • p + b • q - v' 0 = a • (p - v' 0) + b • (q - v' 0) := by
-      have hv0 : v' 0 = (a + b) • v' 0 := by rw [hab, one_smul]
-      nth_rw 1 [hv0]
-      module
-    rw [hcomb, inner_add_left, real_inner_smul_left, real_inner_smul_left]
-    nlinarith
-  refine convexHull_min ?_ hconv hx
-  rintro z ⟨k, rfl⟩
-  change 0 ≤ inner ℝ (v' k - v' 0) (u l)
-  by_cases hk0 : k = 0
-  · subst hk0
-    simp
-  · obtain ⟨m, rfl⟩ := Fin.eq_succ_of_ne_zero hk0
-    change 0 ≤ inner ℝ (u m) (u l)
-    by_cases hml : m = l
-    · subst hml
-      rw [real_inner_self_eq_norm_sq]
-      positivity
-    · rw [hu_orth m l hml]
+private lemma sufWeight_strictAnti {d : ℕ} (v : Fin (d + 1) → EuclideanSpace ℝ (Fin d))
+    (hv : AffineIndependent ℝ v) (i₀ : Fin (d + 1)) (σ : Equiv.Perm (Fin d))
+    (p q : Fin d) (hpq : p < q) :
+    sufWeight v i₀ σ q < sufWeight v i₀ σ p := by
+  unfold sufWeight
+  refine Finset.sum_lt_sum_of_subset ?_ (i := σ p) ?_ ?_ (legWeight_pos v hv i₀ (σ p)) ?_
+  · intro m hm
+    simp only [Finset.mem_filter, Finset.mem_univ, true_and] at hm ⊢
+    exact (le_of_lt hpq).trans hm
+  · simp
+  · simp [not_le.mpr hpq]
+  · intro m _ _; exact (legWeight_pos v hv i₀ m).le
 
-private lemma sum_legInvSq_inner_le_one_on_rightCorner {d : ℕ}
-    {v' : Fin (d + 1) → EuclideanSpace ℝ (Fin d)}
-    (hu_ne : ∀ m : Fin d, v' m.succ - v' 0 ≠ 0)
-    (hu_orth : ∀ m n : Fin d, m ≠ n → inner ℝ (v' m.succ - v' 0) (v' n.succ - v' 0) = 0)
-    {x : EuclideanSpace ℝ (Fin d)} (hx : x ∈ convexHull ℝ (Set.range v')) :
-    (∑ l : Fin d, legInvSq (fun m => v' m.succ - v' 0) l *
-      inner ℝ (x - v' 0) (v' l.succ - v' 0)) ≤ 1 := by
-  let u : Fin d → EuclideanSpace ℝ (Fin d) := fun m => v' m.succ - v' 0
-  have hconv : Convex ℝ {z : EuclideanSpace ℝ (Fin d) |
-      (∑ l : Fin d, legInvSq u l * inner ℝ (z - v' 0) (u l)) ≤ 1} := by
-    intro p hp q hq a b ha hb hab
-    change (∑ l : Fin d, legInvSq u l * inner ℝ (p - v' 0) (u l)) ≤ 1 at hp
-    change (∑ l : Fin d, legInvSq u l * inner ℝ (q - v' 0) (u l)) ≤ 1 at hq
-    change (∑ l : Fin d, legInvSq u l * inner ℝ (a • p + b • q - v' 0) (u l)) ≤ 1
-    have hcomb : a • p + b • q - v' 0 = a • (p - v' 0) + b • (q - v' 0) := by
-      have hv0 : v' 0 = (a + b) • v' 0 := by rw [hab, one_smul]
-      nth_rw 1 [hv0]
-      module
-    have hsplit :
-        (∑ l : Fin d, legInvSq u l * inner ℝ (a • p + b • q - v' 0) (u l)) =
-          a * (∑ l : Fin d, legInvSq u l * inner ℝ (p - v' 0) (u l)) +
-            b * (∑ l : Fin d, legInvSq u l * inner ℝ (q - v' 0) (u l)) := by
-      rw [Finset.mul_sum, Finset.mul_sum, ← Finset.sum_add_distrib]
-      refine Finset.sum_congr rfl fun l _ => ?_
-      rw [hcomb, inner_add_left, real_inner_smul_left, real_inner_smul_left]
-      ring
-    rw [hsplit]
-    nlinarith
-  refine convexHull_min ?_ hconv hx
-  rintro z ⟨k, rfl⟩
-  change (∑ l : Fin d, legInvSq u l * inner ℝ (v' k - v' 0) (u l)) ≤ 1
-  by_cases hk0 : k = 0
-  · subst hk0
-    simp
-  · obtain ⟨m, rfl⟩ := Fin.eq_succ_of_ne_zero hk0
-    have hterm : ∀ l : Fin d,
-        legInvSq u l * inner ℝ (v' m.succ - v' 0) (u l) = if l = m then (1 : ℝ) else 0 := by
-      intro l
-      change legInvSq u l * inner ℝ (u m) (u l) = _
-      by_cases hlm : l = m
-      · subst hlm
-        rw [real_inner_self_eq_norm_sq, legInvSq_mul_norm_sq hu_ne l, if_pos rfl]
-      · rw [hu_orth m l (Ne.symm hlm), mul_zero, if_neg hlm]
-    simp_rw [hterm, Finset.sum_ite_eq', Finset.mem_univ, if_true]
-    exact le_refl 1
-
-private lemma corner_iUnion_eq_convexHull {d : ℕ}
-    (v' : Fin (d + 1) → EuclideanSpace ℝ (Fin d))
-    (hu_ne : ∀ m : Fin d, v' m.succ - v' 0 ≠ 0)
-    (hu_orth : ∀ m n : Fin d, m ≠ n → inner ℝ (v' m.succ - v' 0) (v' n.succ - v' 0) = 0)
-    (e : Fin (d.factorial) ≃ Equiv.Perm (Fin d)) :
-    (⋃ idx : Fin (d.factorial),
-      convexHull ℝ (Set.range (cornerVertex (v' 0) (fun m => v' m.succ - v' 0) (e idx)))) =
-      convexHull ℝ (Set.range v') := by
-  let u : Fin d → EuclideanSpace ℝ (Fin d) := fun m => v' m.succ - v' 0
-  apply Set.Subset.antisymm
-  · refine Set.iUnion_subset fun idx => convexHull_min ?_ (convex_convexHull ℝ _)
-    rintro z ⟨k, rfl⟩
-    by_cases hk0 : k = 0
-    · subst hk0
-      exact subset_convexHull ℝ (Set.range v') ⟨0, rfl⟩
-    · obtain ⟨m, rfl⟩ := Fin.eq_succ_of_ne_zero hk0
-      let τ : Equiv.Perm (Fin d) := e idx
-      let γ : Fin d → ℝ := fun l =>
-        (tailInvSq u τ m)⁻¹ * (if m.1 ≤ l.1 then legInvSq u (τ l) else 0)
-      have hγ_nn : ∀ l : Fin d, 0 ≤ γ l := by
-        intro l
-        refine mul_nonneg (inv_nonneg.mpr (tailInvSq_pos hu_ne τ m).le) ?_
-        split_ifs
-        · exact (legInvSq_pos hu_ne (τ l)).le
-        · exact le_refl 0
-      have hγ_sum : (∑ l : Fin d, γ l) = 1 := by
-        dsimp only [γ]
-        rw [← Finset.mul_sum]
-        exact inv_mul_cancel₀ (tailInvSq_pos hu_ne τ m).ne'
-      have hγ_comb : (∑ l : Fin d, γ l • v' (τ l).succ) = cornerVertex (v' 0) u τ m.succ := by
-        have hv_succ : ∀ l : Fin d, v' (τ l).succ = v' 0 + u (τ l) := fun l => by
-          dsimp only [u]
-          abel
-        simp_rw [hv_succ, smul_add, Finset.sum_add_distrib, ← Finset.sum_smul, hγ_sum, one_smul]
-        change v' 0 + ∑ l : Fin d, γ l • u (τ l) = v' 0 + cornerLeg u τ m
-        congr 1
-        rw [cornerLeg, Finset.smul_sum]
-        refine Finset.sum_congr rfl fun l _ => ?_
-        dsimp only [γ]
-        split_ifs <;> simp [smul_smul]
-      exact mem_convexHull_of_exists_fintype γ (fun l => v' (τ l).succ)
-        hγ_nn hγ_sum (fun l => ⟨(τ l).succ, rfl⟩) hγ_comb
-  · intro x hx
-    let y : Fin d → ℝ := fun l => inner ℝ (x - v' 0) (u l)
-    have hy_nn : ∀ l : Fin d, 0 ≤ y l := inner_nonneg_on_rightCorner hu_orth hx
-    have hy_sum : (∑ l : Fin d, legInvSq u l * y l) ≤ 1 :=
-      sum_legInvSq_inner_le_one_on_rightCorner hu_ne hu_orth hx
-    have hx_eq : x = v' 0 + ∑ l : Fin d, (legInvSq u l * y l) • u l :=
-      eq_add_sum_legInvSq_inner (v' 0) hu_ne hu_orth x
-    let τ : Equiv.Perm (Fin d) := Tuple.sort y
-    have hmono : Monotone (y ∘ τ) := Tuple.monotone_sort y
-    let δ : Fin d → ℝ := fun m =>
-      if hm : 0 < m.1 then y (τ m) - y (τ ⟨m.1 - 1, by omega⟩) else y (τ m)
-    let βs : Fin d → ℝ := fun m => tailInvSq u τ m * δ m
-    have hδ_nn : ∀ m : Fin d, 0 ≤ δ m := by
-      intro m
-      dsimp only [δ]
-      split_ifs with hm
-      · have hle : (⟨m.1 - 1, by omega⟩ : Fin d) ≤ m := Fin.le_def.mpr (Nat.sub_le m.1 1)
-        have hym := hmono hle
-        simp only [Function.comp_apply] at hym
-        linarith
-      · exact hy_nn (τ m)
-    have hβs_nn : ∀ m : Fin d, 0 ≤ βs m := fun m =>
-      mul_nonneg (tailInvSq_pos hu_ne τ m).le (hδ_nn m)
-    have hpref : ∀ l : Fin d, (∑ m : Fin d, if m.1 ≤ l.1 then δ m else 0) = y (τ l) :=
-      sum_prefix_diff_fin (y ∘ τ)
-    have hβs_sum_eq : (∑ m : Fin d, βs m) = ∑ i : Fin d, legInvSq u i * y i := by
-      calc
-        (∑ m : Fin d, βs m)
-            = ∑ m : Fin d, (∑ l : Fin d, if m.1 ≤ l.1 then legInvSq u (τ l) else 0) * δ m := rfl
-        _ = ∑ m : Fin d, ∑ l : Fin d, if m.1 ≤ l.1 then legInvSq u (τ l) * δ m else 0 := by
-              refine Finset.sum_congr rfl fun m _ => ?_
-              rw [Finset.sum_mul]
-              refine Finset.sum_congr rfl fun l _ => ?_
-              split_ifs <;> ring
-        _ = ∑ l : Fin d, ∑ m : Fin d, if m.1 ≤ l.1 then legInvSq u (τ l) * δ m else 0 :=
-              Finset.sum_comm
-        _ = ∑ l : Fin d, legInvSq u (τ l) * y (τ l) := by
-              refine Finset.sum_congr rfl fun l _ => ?_
-              have hpull :
-                  (∑ m : Fin d, if m.1 ≤ l.1 then legInvSq u (τ l) * δ m else 0) =
-                    legInvSq u (τ l) * ∑ m : Fin d, if m.1 ≤ l.1 then δ m else 0 := by
-                rw [Finset.mul_sum]
-                refine Finset.sum_congr rfl fun m _ => ?_
-                split_ifs <;> ring
-              rw [hpull, hpref l]
-        _ = ∑ i : Fin d, legInvSq u i * y i :=
-              Equiv.sum_comp τ (fun i => legInvSq u i * y i)
-    have hβs_le : (∑ m : Fin d, βs m) ≤ 1 := hβs_sum_eq.trans_le hy_sum
-    let β : Fin (d + 1) → ℝ := Fin.cases (1 - ∑ m : Fin d, βs m) βs
-    have hβ_nn : ∀ k : Fin (d + 1), 0 ≤ β k :=
-      Fin.cases (show 0 ≤ 1 - ∑ m : Fin d, βs m by linarith) hβs_nn
-    have hβ_sum : (∑ k : Fin (d + 1), β k) = 1 := by
-      rw [Fin.sum_univ_succ]
-      change (1 - ∑ m : Fin d, βs m) + ∑ m : Fin d, βs m = 1
-      ring
-    have hβ_comb : (∑ k : Fin (d + 1), β k • cornerVertex (v' 0) u τ k) = x := by
-      rw [Fin.sum_univ_succ]
-      change (1 - ∑ m : Fin d, βs m) • v' 0 +
-        ∑ m : Fin d, βs m • (v' 0 + cornerLeg u τ m) = x
-      have hv0_split :
-          (1 - ∑ m : Fin d, βs m) • v' 0 +
-            ∑ m : Fin d, βs m • (v' 0 + cornerLeg u τ m) =
-              v' 0 + ∑ m : Fin d, βs m • cornerLeg u τ m := by
-        simp_rw [smul_add, Finset.sum_add_distrib, ← Finset.sum_smul]
-        module
-      rw [hv0_split, hx_eq]
-      congr 1
-      calc
-        (∑ m : Fin d, βs m • cornerLeg u τ m)
-            = ∑ m : Fin d, δ m • ∑ l : Fin d,
-                if m.1 ≤ l.1 then legInvSq u (τ l) • u (τ l) else 0 := by
-              refine Finset.sum_congr rfl fun m _ => ?_
-              dsimp only [βs, cornerLeg]
-              rw [smul_smul]
-              congr 1
-              have hne_t : tailInvSq u τ m ≠ 0 := (tailInvSq_pos hu_ne τ m).ne'
-              field_simp [hne_t]
-        _ = ∑ m : Fin d, ∑ l : Fin d,
-              (if m.1 ≤ l.1 then δ m * legInvSq u (τ l) else 0) • u (τ l) := by
-              refine Finset.sum_congr rfl fun m _ => ?_
-              rw [Finset.smul_sum]
-              refine Finset.sum_congr rfl fun l _ => ?_
-              split_ifs <;> simp [smul_smul]
-        _ = ∑ l : Fin d, ∑ m : Fin d,
-              (if m.1 ≤ l.1 then δ m * legInvSq u (τ l) else 0) • u (τ l) := Finset.sum_comm
-        _ = ∑ l : Fin d, (legInvSq u (τ l) * y (τ l)) • u (τ l) := by
-              refine Finset.sum_congr rfl fun l _ => ?_
-              rw [← Finset.sum_smul]
-              congr 1
-              have hpull :
-                  (∑ m : Fin d, if m.1 ≤ l.1 then δ m * legInvSq u (τ l) else 0) =
-                    legInvSq u (τ l) * ∑ m : Fin d, if m.1 ≤ l.1 then δ m else 0 := by
-                rw [Finset.mul_sum]
-                refine Finset.sum_congr rfl fun m _ => ?_
-                split_ifs <;> ring
-              rw [hpull, hpref l]
-        _ = ∑ i : Fin d, (legInvSq u i * y i) • u i :=
-              Equiv.sum_comp τ (fun i => (legInvSq u i * y i) • u i)
-    rw [Set.mem_iUnion]
-    refine ⟨e.symm τ, ?_⟩
-    rw [e.apply_symm_apply]
-    exact mem_convexHull_of_exists_fintype β (cornerVertex (v' 0) u τ)
-      hβ_nn hβ_sum (fun k => ⟨k, rfl⟩) hβ_comb
-
-private lemma monotone_inner_on_cornerPiece {d : ℕ}
-    (v₀ : EuclideanSpace ℝ (Fin d))
-    {u : Fin d → EuclideanSpace ℝ (Fin d)}
-    (hu_ne : ∀ m : Fin d, u m ≠ 0)
-    (hu_orth : ∀ m n : Fin d, m ≠ n → inner ℝ (u m) (u n) = 0)
-    (τ : Equiv.Perm (Fin d)) {z : EuclideanSpace ℝ (Fin d)}
-    (hz : z ∈ convexHull ℝ (Set.range (cornerVertex v₀ u τ))) :
-    Monotone (fun r : Fin d => inner ℝ (z - v₀) (u (τ r))) := by
-  intro r₁ r₂ hr
-  have hconv : Convex ℝ {x : EuclideanSpace ℝ (Fin d) |
-      inner ℝ (x - v₀) (u (τ r₁)) ≤ inner ℝ (x - v₀) (u (τ r₂))} := by
-    intro p hp q hq a b ha hb hab
-    change inner ℝ (p - v₀) (u (τ r₁)) ≤ inner ℝ (p - v₀) (u (τ r₂)) at hp
-    change inner ℝ (q - v₀) (u (τ r₁)) ≤ inner ℝ (q - v₀) (u (τ r₂)) at hq
-    change inner ℝ (a • p + b • q - v₀) (u (τ r₁)) ≤ inner ℝ (a • p + b • q - v₀) (u (τ r₂))
-    have hcomb : a • p + b • q - v₀ = a • (p - v₀) + b • (q - v₀) := by
-      have hv0 : v₀ = (a + b) • v₀ := by rw [hab, one_smul]
-      nth_rw 1 [hv0]
-      module
-    rw [hcomb, inner_add_left, inner_add_left,
-      real_inner_smul_left, real_inner_smul_left,
-      real_inner_smul_left, real_inner_smul_left]
-    nlinarith
-  refine convexHull_min ?_ hconv hz
-  rintro x ⟨k, rfl⟩
-  change inner ℝ (cornerVertex v₀ u τ k - v₀) (u (τ r₁)) ≤
-    inner ℝ (cornerVertex v₀ u τ k - v₀) (u (τ r₂))
-  by_cases hk0 : k = 0
-  · subst hk0
-    change inner ℝ (v₀ - v₀) (u (τ r₁)) ≤ inner ℝ (v₀ - v₀) (u (τ r₂))
-    simp
-  · obtain ⟨m, rfl⟩ := Fin.eq_succ_of_ne_zero hk0
-    have hsub : cornerVertex v₀ u τ m.succ - v₀ = cornerLeg u τ m := by
-      change (v₀ + cornerLeg u τ m) - v₀ = cornerLeg u τ m
+private lemma rcVert_isOrthoscheme {d : ℕ} (v : Fin (d + 1) → EuclideanSpace ℝ (Fin d))
+    (hv : AffineIndependent ℝ v) (i₀ : Fin (d + 1))
+    (horth : ∀ j k : Fin (d + 1), j ≠ i₀ → k ≠ i₀ → j ≠ k →
+      inner ℝ (v j - v i₀) (v k - v i₀) = 0)
+    (σ : Equiv.Perm (Fin d)) :
+    IsOrthoscheme (convexHull ℝ (Set.range (rcVert v i₀ σ))) := by
+  have hdiff : ∀ i : Fin d,
+      rcVert v i₀ σ i.succ - rcVert v i₀ σ i.castSucc =
+        if h : (i : ℕ) = 0 then altFoot v i₀ σ i
+        else altFoot v i₀ σ i - altFoot v i₀ σ ⟨(i : ℕ) - 1, by omega⟩ := by
+    intro i
+    have hs : rcVert v i₀ σ i.succ = v i₀ + altFoot v i₀ σ i := by
+      simp [rcVert]
+    rw [hs]
+    by_cases h0 : (i : ℕ) = 0
+    · have hcs : i.castSucc = 0 := by ext; simpa using h0
+      rw [hcs, dif_pos h0]
+      simp [rcVert]
+    · set p : Fin d := ⟨(i : ℕ) - 1, by omega⟩
+      have hcs : i.castSucc = p.succ := by
+        ext; simp only [Fin.val_castSucc, Fin.val_succ, p]; omega
+      rw [hcs, dif_neg h0]
+      simp only [rcVert, Fin.cases_succ]
       abel
-    rw [hsub, inner_cornerLeg hu_ne hu_orth τ m r₁, inner_cornerLeg hu_ne hu_orth τ m r₂]
-    by_cases hmr₁ : m.1 ≤ r₁.1
-    · have hmr₂ : m.1 ≤ r₂.1 := le_trans hmr₁ (Fin.le_def.mp hr)
-      simp [hmr₁, hmr₂]
-    · simp only [hmr₁, ↓reduceIte]
-      split_ifs
-      · exact inv_nonneg.mpr (tailInvSq_pos hu_ne τ m).le
-      · exact le_refl 0
+  refine ⟨rcVert v i₀ σ, ?_, ?_, rfl⟩
+  · intro i
+    rw [hdiff i]
+    split_ifs with h0
+    · intro hz
+      have hnorm : inner ℝ (altFoot v i₀ σ i) (altFoot v i₀ σ i) = 0 := by rw [hz, inner_zero_left]
+      rw [altFoot_inner_le v hv i₀ horth σ i i le_rfl] at hnorm
+      exact (inv_pos.mpr (sufWeight_pos v hv i₀ σ i)).ne' hnorm
+    · intro hz
+      set p : Fin d := ⟨(i : ℕ) - 1, by omega⟩
+      have hpi : p < i := by simp only [Fin.lt_def, p]; omega
+      have hnorm : inner ℝ (altFoot v i₀ σ i - altFoot v i₀ σ p)
+          (altFoot v i₀ σ i - altFoot v i₀ σ p) = 0 := by rw [hz, inner_zero_left]
+      rw [inner_sub_left, inner_sub_right, inner_sub_right,
+        altFoot_inner_le v hv i₀ horth σ i i le_rfl,
+        altFoot_inner_le v hv i₀ horth σ p p le_rfl,
+        altFoot_inner_le v hv i₀ horth σ p i hpi.le,
+        real_inner_comm (altFoot v i₀ σ p) (altFoot v i₀ σ i),
+        altFoot_inner_le v hv i₀ horth σ p i hpi.le] at hnorm
+      have hlt : (sufWeight v i₀ σ p)⁻¹ < (sufWeight v i₀ σ i)⁻¹ :=
+        inv_strictAnti₀ (sufWeight_pos v hv i₀ σ i) (sufWeight_strictAnti v hv i₀ σ p i hpi)
+      linarith
+  · have hlt_inner : ∀ i j : Fin d, i < j →
+        inner ℝ (rcVert v i₀ σ i.succ - rcVert v i₀ σ i.castSucc)
+          (rcVert v i₀ σ j.succ - rcVert v i₀ σ j.castSucc) = 0 := by
+      intro i j hij
+      have hj0 : (j : ℕ) ≠ 0 := by
+        have : (i : ℕ) < (j : ℕ) := hij
+        omega
+      set q : Fin d := ⟨(j : ℕ) - 1, by omega⟩
+      have hiq : i ≤ q := by
+        change (i : ℕ) ≤ (j : ℕ) - 1
+        have : (i : ℕ) < (j : ℕ) := hij
+        omega
+      have hqj : q ≤ j := by change (j : ℕ) - 1 ≤ (j : ℕ); omega
+      rw [hdiff i, hdiff j, dif_neg hj0]
+      split_ifs with hi0
+      · rw [inner_sub_right,
+          altFoot_inner_le v hv i₀ horth σ i j hij.le,
+          altFoot_inner_le v hv i₀ horth σ i q hiq, sub_self]
+      · set p : Fin d := ⟨(i : ℕ) - 1, by omega⟩
+        have hpi : p ≤ i := by change (i : ℕ) - 1 ≤ (i : ℕ); omega
+        rw [inner_sub_left, inner_sub_right, inner_sub_right,
+          altFoot_inner_le v hv i₀ horth σ i j hij.le,
+          altFoot_inner_le v hv i₀ horth σ i q hiq,
+          altFoot_inner_le v hv i₀ horth σ p j (hpi.trans hij.le),
+          altFoot_inner_le v hv i₀ horth σ p q (hpi.trans hiq)]
+        ring
+    intro i j hij
+    rcases lt_or_gt_of_ne hij with h | h
+    · exact hlt_inner i j h
+    · rw [real_inner_comm]; exact hlt_inner j i h
 
-private lemma strictMono_inner_on_interior_cornerPiece {d : ℕ}
-    (v₀ : EuclideanSpace ℝ (Fin d))
-    {u : Fin d → EuclideanSpace ℝ (Fin d)}
-    (hu_ne : ∀ m : Fin d, u m ≠ 0)
-    (hu_orth : ∀ m n : Fin d, m ≠ n → inner ℝ (u m) (u n) = 0)
-    (τ : Equiv.Perm (Fin d)) {z : EuclideanSpace ℝ (Fin d)}
-    (hz : z ∈ interior (convexHull ℝ (Set.range (cornerVertex v₀ u τ)))) :
-    StrictMono (fun r : Fin d => inner ℝ (z - v₀) (u (τ r))) := by
-  intro r₁ r₂ hr
-  have hr_ne : r₁ ≠ r₂ := ne_of_lt hr
-  have hτ_ne : τ r₁ ≠ τ r₂ := fun h => hr_ne (τ.injective h)
-  have hu₂_pos : 0 < ‖u (τ r₂)‖ := norm_pos_iff.mpr (hu_ne (τ r₂))
-  rcases Metric.isOpen_iff.mp isOpen_interior z hz with ⟨rad, hrad_pos, hball⟩
-  let ε : ℝ := rad / (2 * ‖u (τ r₂)‖)
-  have hε_pos : 0 < ε := div_pos hrad_pos (mul_pos zero_lt_two hu₂_pos)
-  let z' : EuclideanSpace ℝ (Fin d) := z - ε • u (τ r₂)
-  have hz'_ball : z' ∈ Metric.ball z rad := by
-    rw [Metric.mem_ball, dist_eq_norm]
-    have hdiff : z' - z = -(ε • u (τ r₂)) := by dsimp only [z']; abel
-    rw [hdiff, norm_neg, norm_smul, Real.norm_eq_abs, abs_of_pos hε_pos]
-    have hεu : ε * ‖u (τ r₂)‖ = rad / 2 := by
-      dsimp only [ε]
-      field_simp [hu₂_pos.ne']
-    linarith
-  have hz'_mem : z' ∈ convexHull ℝ (Set.range (cornerVertex v₀ u τ)) :=
-    interior_subset (hball hz'_ball)
-  have hz'_le : inner ℝ (z' - v₀) (u (τ r₁)) ≤ inner ℝ (z' - v₀) (u (τ r₂)) :=
-    monotone_inner_on_cornerPiece v₀ hu_ne hu_orth τ hz'_mem (le_of_lt hr)
-  have hsub : z' - v₀ = (z - v₀) - ε • u (τ r₂) := by dsimp only [z']; abel
-  have hi₁ : inner ℝ (z' - v₀) (u (τ r₁)) = inner ℝ (z - v₀) (u (τ r₁)) := by
-    rw [hsub, inner_sub_left, real_inner_smul_left, hu_orth (τ r₂) (τ r₁) hτ_ne.symm,
-      mul_zero, sub_zero]
-  have hi₂ : inner ℝ (z' - v₀) (u (τ r₂)) =
-      inner ℝ (z - v₀) (u (τ r₂)) - ε * ‖u (τ r₂)‖ ^ 2 := by
-    rw [hsub, inner_sub_left, real_inner_smul_left, real_inner_self_eq_norm_sq]
-  have hdrop : 0 < ε * ‖u (τ r₂)‖ ^ 2 := mul_pos hε_pos (sq_pos_of_pos hu₂_pos)
-  linarith
+private lemma rcVert_mem_convexHull {d : ℕ} (v : Fin (d + 1) → EuclideanSpace ℝ (Fin d))
+    (hv : AffineIndependent ℝ v) (i₀ : Fin (d + 1)) (σ : Equiv.Perm (Fin d)) (j : Fin (d + 1)) :
+    rcVert v i₀ σ j ∈ convexHull ℝ (Set.range v) := by
+  refine Fin.cases ?_ ?_ j
+  · simp only [rcVert, Fin.cases_zero]
+    exact subset_convexHull ℝ (Set.range v) ⟨i₀, rfl⟩
+  · intro k
+    simp only [rcVert, Fin.cases_succ]
+    set F := Finset.univ.filter (fun m : Fin d => k ≤ σ.symm m)
+    have hWpos : 0 < sufWeight v i₀ σ k := sufWeight_pos v hv i₀ σ k
+    have hmem : F.centerMass (legWeight v i₀) (fun m => v (i₀.succAbove m)) ∈
+        convexHull ℝ (Set.range v) := by
+      refine Convex.centerMass_mem (convex_convexHull ℝ (Set.range v)) ?_ ?_ ?_
+      · intro m _; exact (legWeight_pos v hv i₀ m).le
+      · exact hWpos
+      · intro m _; exact subset_convexHull ℝ (Set.range v) ⟨i₀.succAbove m, rfl⟩
+    have heq : F.centerMass (legWeight v i₀) (fun m => v (i₀.succAbove m)) =
+        v i₀ + altFoot v i₀ σ k := by
+      unfold Finset.centerMass altFoot
+      have hW : sufWeight v i₀ σ k = ∑ m ∈ F, legWeight v i₀ m := rfl
+      rw [hW]
+      have hWne : (∑ m ∈ F, legWeight v i₀ m) ≠ 0 := hWpos.ne'
+      have hsub : ∑ m ∈ F, legWeight v i₀ m • (v (i₀.succAbove m) - v i₀) =
+          (∑ m ∈ F, legWeight v i₀ m • v (i₀.succAbove m)) - (∑ m ∈ F, legWeight v i₀ m) • v i₀ := by
+        simp_rw [smul_sub]
+        rw [Finset.sum_sub_distrib, ← Finset.sum_smul]
+      change (∑ m ∈ F, legWeight v i₀ m)⁻¹ • ∑ m ∈ F, legWeight v i₀ m • v (i₀.succAbove m) =
+        v i₀ + (∑ m ∈ F, legWeight v i₀ m)⁻¹ • ∑ m ∈ F, legWeight v i₀ m • (v (i₀.succAbove m) - v i₀)
+      rw [hsub, smul_sub, smul_smul, inv_mul_cancel₀ hWne, one_smul]
+      abel
+    rwa [heq] at hmem
 
-private lemma disjoint_interior_cornerPiece {d : ℕ}
-    (v₀ : EuclideanSpace ℝ (Fin d))
-    {u : Fin d → EuclideanSpace ℝ (Fin d)}
-    (hu_ne : ∀ m : Fin d, u m ≠ 0)
-    (hu_orth : ∀ m n : Fin d, m ≠ n → inner ℝ (u m) (u n) = 0)
-    {τ₁ τ₂ : Equiv.Perm (Fin d)} (hτ : τ₁ ≠ τ₂) :
-    Disjoint (interior (convexHull ℝ (Set.range (cornerVertex v₀ u τ₁))))
-      (interior (convexHull ℝ (Set.range (cornerVertex v₀ u τ₂)))) := by
-  rw [Set.disjoint_left]
-  intro z hz₁ hz₂
-  let f : Fin d → ℝ := fun l => inner ℝ (z - v₀) (u l)
-  have hs₁ : StrictMono (f ∘ τ₁) :=
-    strictMono_inner_on_interior_cornerPiece v₀ hu_ne hu_orth τ₁ hz₁
-  have hs₂ : StrictMono (f ∘ τ₂) :=
-    strictMono_inner_on_interior_cornerPiece v₀ hu_ne hu_orth τ₂ hz₂
-  have hfeq : f ∘ τ₁ = f ∘ τ₂ := Tuple.unique_monotone hs₁.monotone hs₂.monotone
-  apply hτ
-  apply Equiv.ext
-  intro r
-  have hr : (f ∘ τ₁) r = (f ∘ τ₁) (τ₁.symm (τ₂ r)) := by
-    have hfr := congr_fun hfeq r
-    simpa [Function.comp_apply] using hfr
-  have hinj := hs₁.injective hr
-  have happly := congr_arg τ₁ hinj
-  simpa using happly
+private lemma right_corner_dissection {d : ℕ}
+    (v : Fin (d + 1) → EuclideanSpace ℝ (Fin d)) (hv : AffineIndependent ℝ v)
+    (i₀ : Fin (d + 1))
+    (horth : ∀ j k : Fin (d + 1), j ≠ i₀ → k ≠ i₀ → j ≠ k →
+      inner ℝ (v j - v i₀) (v k - v i₀) = 0) :
+    ∃ (k : ℕ) (T : Fin k → Set (EuclideanSpace ℝ (Fin d))),
+      (∀ i, IsOrthoscheme (T i)) ∧ (⋃ i, T i) = convexHull ℝ (Set.range v) ∧
+      ∀ i j, i ≠ j → Disjoint (interior (T i)) (interior (T j)) := by
+  let k := Fintype.card (Equiv.Perm (Fin d))
+  let e : Fin k ≃ Equiv.Perm (Fin d) := (Fintype.equivFin (Equiv.Perm (Fin d))).symm
+  refine ⟨k, fun i => convexHull ℝ (Set.range (rcVert v i₀ (e i))), ?_, ?_, ?_⟩
+  · intro i
+    exact rcVert_isOrthoscheme v hv i₀ horth (e i)
+  · apply Set.Subset.antisymm
+    · refine Set.iUnion_subset fun i => ?_
+      refine convexHull_min ?_ (convex_convexHull ℝ (Set.range v))
+      rintro _ ⟨j, rfl⟩
+      exact rcVert_mem_convexHull v hv i₀ (e i) j
+    · intro x hx
+      rw [convexHull_range_eq_exists_affineCombination] at hx
+      rcases hx with ⟨s, w, hw0, hwsum, rfl⟩
+      let c : Fin (d + 1) → ℝ := fun i => if i ∈ s then w i else 0
+      have hc0 : ∀ i, 0 ≤ c i := fun i => by
+        dsimp [c]; split_ifs with h
+        · exact hw0 i h
+        · exact le_rfl
+      have hcsum : ∑ i, c i = 1 := by
+        dsimp [c]
+        rw [← Finset.sum_filter, Finset.filter_mem_eq_inter, Finset.univ_inter]
+        exact hwsum
+      have hx_eq : s.affineCombination ℝ v w = ∑ i, c i • v i := by
+        rw [Finset.affineCombination_eq_linear_combination s v w hwsum]
+        dsimp [c]
+        rw [← Finset.sum_subset (Finset.subset_univ s)]
+        · apply Finset.sum_congr rfl; intro i hi; simp [hi]
+        · intro i _ hi; simp [hi]
+      -- Split ∑ c i • v i into c i₀ and the d legs via Fin.sum_univ_succAbove
+      have hcsum_split : c i₀ + ∑ m : Fin d, c (i₀.succAbove m) = 1 := by
+        rw [← Fin.sum_univ_succAbove (fun j => c j) i₀]; exact hcsum
+      have hx_legs : ∑ i, c i • v i =
+          v i₀ + ∑ m : Fin d, c (i₀.succAbove m) • (v (i₀.succAbove m) - v i₀) := by
+        rw [Fin.sum_univ_succAbove (fun j => c j • v j) i₀]
+        simp_rw [smul_sub]
+        rw [Finset.sum_sub_distrib, ← Finset.sum_smul]
+        calc
+          c i₀ • v i₀ + ∑ m : Fin d, c (i₀.succAbove m) • v (i₀.succAbove m)
+            = (c i₀ + ∑ m : Fin d, c (i₀.succAbove m)) • v i₀ +
+                ((∑ m : Fin d, c (i₀.succAbove m) • v (i₀.succAbove m)) -
+                  (∑ m : Fin d, c (i₀.succAbove m)) • v i₀) := by
+              rw [add_smul]; abel
+          _ = v i₀ + ((∑ m : Fin d, c (i₀.succAbove m) • v (i₀.succAbove m)) -
+                  (∑ m : Fin d, c (i₀.succAbove m)) • v i₀) := by
+              rw [hcsum_split, one_smul]
+      let z : Fin d → ℝ := fun m => ‖v (i₀.succAbove m) - v i₀‖ ^ 2 * c (i₀.succAbove m)
+      have hz0 : ∀ m, 0 ≤ z m := fun m => mul_nonneg (sq_nonneg _) (hc0 _)
+      let σ : Equiv.Perm (Fin d) := Tuple.sort z
+      have hσ : Monotone (fun j => z (σ j)) := Tuple.monotone_sort z
+      let δ : Fin d → ℝ := fun j =>
+        if h : (j : ℕ) = 0 then z (σ j)
+        else z (σ j) - z (σ ⟨(j : ℕ) - 1, by omega⟩)
+      have hδ0 : ∀ j, 0 ≤ δ j := by
+        intro j
+        dsimp [δ]
+        split_ifs with h
+        · exact hz0 _
+        · have hle : (⟨(j : ℕ) - 1, by omega⟩ : Fin d) ≤ j := by
+            change (j : ℕ) - 1 ≤ (j : ℕ); omega
+          linarith [hσ hle]
+      have htel_δ : ∀ r : Fin d, ∑ j ∈ Finset.univ.filter (fun j : Fin d => j ≤ r), δ j = z (σ r) := by
+        intro r
+        have hind : ∀ n : ℕ, (hn : n < d) →
+            ∑ j ∈ Finset.univ.filter (fun j : Fin d => (j : ℕ) ≤ n), δ j =
+              z (σ ⟨n, hn⟩) := by
+          intro n
+          induction n with
+          | zero =>
+            intro hn
+            have hf : Finset.univ.filter (fun j : Fin d => (j : ℕ) ≤ 0) = {⟨0, hn⟩} := by
+              ext j; simp [Fin.ext_iff]
+            rw [hf, Finset.sum_singleton]
+            simp [δ]
+          | succ n ih =>
+            intro hn
+            set a : Fin d := ⟨n + 1, hn⟩
+            have hsplit : Finset.univ.filter (fun j : Fin d => (j : ℕ) ≤ n + 1) =
+                insert a (Finset.univ.filter (fun j : Fin d => (j : ℕ) ≤ n)) := by
+              ext j; simp only [Finset.mem_filter, Finset.mem_univ, true_and, Finset.mem_insert,
+                Fin.ext_iff, a]; omega
+            have hnot : a ∉ Finset.univ.filter (fun j : Fin d => (j : ℕ) ≤ n) := by
+              simp only [Finset.mem_filter, Finset.mem_univ, true_and, a]; omega
+            rw [hsplit, Finset.sum_insert hnot, ih (by omega)]
+            dsimp [δ, a]
+            ring
+        have hspec := hind r.1 r.2
+        have hfilt : Finset.univ.filter (fun j : Fin d => j ≤ r) =
+            Finset.univ.filter (fun j : Fin d => (j : ℕ) ≤ r.1) := rfl
+        rw [hfilt, hspec]
+      let μ : Fin (d + 1) → ℝ := Fin.cases (c i₀) (fun j => δ j * sufWeight v i₀ σ j)
+      have hμ0 : ∀ j, 0 ≤ μ j := by
+        intro j
+        refine Fin.cases ?_ ?_ j
+        · simp only [μ, Fin.cases_zero]; exact hc0 i₀
+        · intro k; simp only [μ, Fin.cases_succ]
+          exact mul_nonneg (hδ0 k) (sufWeight_pos v hv i₀ σ k).le
+      have hμ_tail_sum : ∑ k : Fin d, δ k * sufWeight v i₀ σ k =
+          ∑ m : Fin d, c (i₀.succAbove m) := by
+        simp_rw [sufWeight, Finset.mul_sum, Finset.sum_filter]
+        rw [Finset.sum_comm]
+        apply Finset.sum_congr rfl
+        intro m _
+        have h1 : ∑ k : Fin d, (if k ≤ σ.symm m then δ k * legWeight v i₀ m else 0) =
+            (∑ k ∈ Finset.univ.filter (fun k : Fin d => k ≤ σ.symm m), δ k) * legWeight v i₀ m := by
+          rw [Finset.sum_mul, Finset.sum_filter]
+        rw [h1, htel_δ (σ.symm m), Equiv.apply_symm_apply]
+        dsimp [z, legWeight]
+        have hne : v (i₀.succAbove m) - v i₀ ≠ 0 :=
+          sub_ne_zero.mpr (fun h => i₀.succAbove_ne m (hv.injective h))
+        have hpos : ‖v (i₀.succAbove m) - v i₀‖ ^ 2 ≠ 0 := (sq_pos_of_pos (norm_pos_iff.mpr hne)).ne'
+        field_simp [hpos]
+      have hμsum : ∑ j : Fin (d + 1), μ j = 1 := by
+        rw [Fin.sum_univ_succ]
+        simp only [μ, Fin.cases_zero, Fin.cases_succ, hμ_tail_sum, hcsum_split]
+      have hcomb : ∑ j : Fin (d + 1), μ j • rcVert v i₀ σ j = ∑ i, c i • v i := by
+        rw [Fin.sum_univ_succ]
+        simp only [μ, rcVert, Fin.cases_zero, Fin.cases_succ]
+        simp_rw [smul_add, Finset.sum_add_distrib, ← Finset.sum_smul]
+        have hv0 : c i₀ • v i₀ + (∑ k : Fin d, δ k * sufWeight v i₀ σ k) • v i₀ = v i₀ := by
+          rw [← add_smul, hμ_tail_sum, hcsum_split, one_smul]
+        have hlegs : ∑ k : Fin d, (δ k * sufWeight v i₀ σ k) • altFoot v i₀ σ k =
+            ∑ m : Fin d, c (i₀.succAbove m) • (v (i₀.succAbove m) - v i₀) := by
+          have hstep : ∀ k : Fin d, (δ k * sufWeight v i₀ σ k) • altFoot v i₀ σ k =
+              δ k • ∑ m ∈ Finset.univ.filter (fun m : Fin d => k ≤ σ.symm m),
+                legWeight v i₀ m • (v (i₀.succAbove m) - v i₀) := by
+            intro k
+            unfold altFoot
+            rw [smul_smul, mul_assoc, mul_inv_cancel₀ (sufWeight_pos v hv i₀ σ k).ne', mul_one]
+          rw [Finset.sum_congr rfl (fun k _ => hstep k)]
+          simp_rw [Finset.smul_sum, smul_smul, Finset.sum_filter]
+          rw [Finset.sum_comm]
+          apply Finset.sum_congr rfl
+          intro m _
+          have h1 : ∑ k : Fin d,
+              (if k ≤ σ.symm m then (δ k * legWeight v i₀ m) • (v (i₀.succAbove m) - v i₀) else 0) =
+              ((∑ k ∈ Finset.univ.filter (fun k : Fin d => k ≤ σ.symm m), δ k) * legWeight v i₀ m) •
+                (v (i₀.succAbove m) - v i₀) := by
+            rw [Finset.sum_mul, Finset.sum_smul, Finset.sum_filter]
+          rw [h1, htel_δ (σ.symm m), Equiv.apply_symm_apply]
+          congr 1
+          dsimp [z, legWeight]
+          have hne : v (i₀.succAbove m) - v i₀ ≠ 0 :=
+            sub_ne_zero.mpr (fun h => i₀.succAbove_ne m (hv.injective h))
+          have hpos : ‖v (i₀.succAbove m) - v i₀‖ ^ 2 ≠ 0 := (sq_pos_of_pos (norm_pos_iff.mpr hne)).ne'
+          field_simp [hpos]
+        rw [← add_assoc, hv0, hlegs, ← hx_legs]
+      refine Set.mem_iUnion.mpr ⟨e.symm σ, ?_⟩
+      rw [Equiv.apply_symm_apply, hx_eq, ← hcomb]
+      exact Convex.sum_mem (convex_convexHull ℝ (Set.range (rcVert v i₀ σ)))
+        (fun j _ => hμ0 j) hμsum (fun j _ => subset_convexHull ℝ _ ⟨j, rfl⟩)
+  · intro i j hij
+    have hne_perm : e i ≠ e j := fun h => hij (e.injective h)
+    obtain ⟨p, q, hpq1, hpq2⟩ := exists_perm_disagreement (e i) (e j) hne_perm
+    have hne_pq : p ≠ q := fun h => by subst h; exact lt_irrefl _ hpq1
+    let u : EuclideanSpace ℝ (Fin d) := (v (i₀.succAbove q) - v i₀) - (v (i₀.succAbove p) - v i₀)
+    have hu : u ≠ 0 := by
+      intro h0
+      have hveq : v (i₀.succAbove q) = v (i₀.succAbove p) := by
+        have : v (i₀.succAbove q) - v (i₀.succAbove p) = 0 := by
+          have hs : v (i₀.succAbove q) - v (i₀.succAbove p) = u := by dsimp [u]; abel
+          rw [hs, h0]
+        exact sub_eq_zero.mp this
+      exact hne_pq (i₀.succAbove_right_injective (hv.injective hveq)).symm
+    refine disjoint_interiors_of_halfspace _ _ (v i₀) u hu 0 ?_ ?_
+    · refine convexHull_min ?_ (convex_halfspace_ge (v i₀) u 0)
+      rintro _ ⟨m, rfl⟩
+      refine Fin.cases ?_ ?_ m
+      · simp [rcVert]
+      · intro l
+        show 0 ≤ inner ℝ (rcVert v i₀ (e i) l.succ - v i₀) u
+        simp only [rcVert, Fin.cases_succ, add_sub_cancel_left]
+        dsimp only [u]
+        rw [inner_sub_right, altFoot_inner_leg v hv i₀ horth (e i) l q,
+          altFoot_inner_leg v hv i₀ horth (e i) l p]
+        by_cases hlp : l ≤ (e i).symm p
+        · have hlq : l ≤ (e i).symm q := hlp.trans hpq1.le
+          simp [hlp, hlq]
+        · by_cases hlq : l ≤ (e i).symm q
+          · simp only [hlp, hlq, ↓reduceIte, sub_zero]
+            exact (inv_pos.mpr (sufWeight_pos v hv i₀ (e i) l)).le
+          · simp [hlp, hlq]
+    · refine convexHull_min ?_ (convex_halfspace_le (v i₀) u 0)
+      rintro _ ⟨m, rfl⟩
+      refine Fin.cases ?_ ?_ m
+      · simp [rcVert]
+      · intro l
+        show inner ℝ (rcVert v i₀ (e j) l.succ - v i₀) u ≤ 0
+        simp only [rcVert, Fin.cases_succ, add_sub_cancel_left]
+        dsimp only [u]
+        rw [inner_sub_right, altFoot_inner_leg v hv i₀ horth (e j) l q,
+          altFoot_inner_leg v hv i₀ horth (e j) l p]
+        by_cases hlq : l ≤ (e j).symm q
+        · have hlp : l ≤ (e j).symm p := hlq.trans hpq2.le
+          simp [hlp, hlq]
+        · by_cases hlp : l ≤ (e j).symm p
+          · simp only [hlp, hlq, ↓reduceIte, zero_sub, neg_nonpos]
+            exact (inv_pos.mpr (sufWeight_pos v hv i₀ (e j) l)).le
+          · simp [hlp, hlq]
+
+end OMA.P_wp_dissection_into_orthoschemes_is_it_possible_for_simplices_of_every_dimension_R1_H1_R1_H1
 
 theorem OMA.solution :
     OMA.R_wp_dissection_into_orthoschemes_is_it_possible_for_simplices_of_every_dimension_R1_H1_R1.H1 := by
-  intro d _hd3 _hd5 v hv hspec
-  rcases hspec with hreg | hcorner
-  · rcases hreg with ⟨r, _hr, hdist⟩
-    let e : Fin ((d + 1).factorial) ≃ Equiv.Perm (Fin (d + 1)) :=
-      (Fintype.equivFinOfCardEq (by rw [Fintype.card_perm, Fintype.card_fin])).symm
-    refine ⟨(d + 1).factorial,
-      fun idx => convexHull ℝ (Set.range (baryVertex v (e idx))), ?_, ?_, ?_⟩
-    · intro idx
-      exact isOrthoscheme_barycentric_regular hv hdist (e idx)
-    · exact barycentric_iUnion_eq_convexHull v hv e
-    · intro idx₁ idx₂ hne
-      exact disjoint_interior_barycentric v hv (fun h => hne (e.injective h))
-  · rcases hcorner with ⟨i₀, horth⟩
-    let σ₀ : Equiv.Perm (Fin (d + 1)) := Equiv.swap 0 i₀
-    let v' : Fin (d + 1) → EuclideanSpace ℝ (Fin d) := v ∘ σ₀
-    have hv' : AffineIndependent ℝ v' := hv.comp_embedding σ₀.toEmbedding
-    have hrange_v' : Set.range v' = Set.range v := σ₀.surjective.range_comp v
-    let u : Fin d → EuclideanSpace ℝ (Fin d) := fun m => v' m.succ - v' 0
-    have hu_ne : ∀ m : Fin d, u m ≠ 0 := by
-      intro m h0
-      have heq : v' m.succ = v' 0 := sub_eq_zero.mp h0
-      exact Fin.succ_ne_zero m (hv'.injective heq)
-    have hu_orth : ∀ m n : Fin d, m ≠ n → inner ℝ (u m) (u n) = 0 := by
-      intro m n hmn
-      have hm_ne : σ₀ m.succ ≠ i₀ := by
-        intro h
-        have h0 : σ₀ m.succ = σ₀ 0 := by simpa [σ₀] using h
-        exact Fin.succ_ne_zero m (σ₀.injective h0)
-      have hn_ne : σ₀ n.succ ≠ i₀ := by
-        intro h
-        have h0 : σ₀ n.succ = σ₀ 0 := by simpa [σ₀] using h
-        exact Fin.succ_ne_zero n (σ₀.injective h0)
-      have hmn_σ : σ₀ m.succ ≠ σ₀ n.succ := fun h => by
-        have hs : m.succ = n.succ := σ₀.injective h
-        have hv_eq : (m.succ : ℕ) = (n.succ : ℕ) := congr_arg Fin.val hs
-        simp only [Fin.val_succ] at hv_eq
-        exact hmn (Fin.ext (by omega))
-      change inner ℝ (v (σ₀ m.succ) - v (σ₀ 0)) (v (σ₀ n.succ) - v (σ₀ 0)) = 0
-      rw [Equiv.swap_apply_left]
-      exact horth (σ₀ m.succ) (σ₀ n.succ) hm_ne hn_ne hmn_σ
-    let e : Fin (d.factorial) ≃ Equiv.Perm (Fin d) :=
-      (Fintype.equivFinOfCardEq (by rw [Fintype.card_perm, Fintype.card_fin])).symm
-    refine ⟨d.factorial,
-      fun idx => convexHull ℝ (Set.range (cornerVertex (v' 0) u (e idx))), ?_, ?_, ?_⟩
-    · intro idx
-      exact isOrthoscheme_cornerPiece (v' 0) hu_ne hu_orth (e idx)
-    · rw [← hrange_v']
-      exact corner_iUnion_eq_convexHull v' hu_ne hu_orth e
-    · intro idx₁ idx₂ hne
-      exact disjoint_interior_cornerPiece (v' 0) hu_ne hu_orth (fun h => hne (e.injective h))
+  intro d hd3 _ v hv hspec
+  rcases hspec with ⟨r, hr, hdist⟩ | ⟨i₀, horth⟩
+  · exact OMA.P_wp_dissection_into_orthoschemes_is_it_possible_for_simplices_of_every_dimension_R1_H1_R1_H1.regular_dissection
+      v r hr hdist
+  · exact OMA.P_wp_dissection_into_orthoschemes_is_it_possible_for_simplices_of_every_dimension_R1_H1_R1_H1.right_corner_dissection
+      v hv i₀ horth
